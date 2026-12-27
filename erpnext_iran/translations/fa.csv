@@ -226,6 +226,7 @@ Serial {0} is not a leaf of cheque book {1} ({2} to {3}),سریال {0} از ب�
 Leaf {0} of this cheque book is already used by {1},برگ {0} این دسته‌چک قبلاً در {1} استفاده شده است
 Set {0},{0} را مشخص کنید
 Cannot {0}: the cheque is {1},«{0}» ممکن نیست؛ وضعیت چک {1} است
+Another transaction is updating this cheque. Reload it and check its status.,تراکنش دیگری در حال به‌روزرسانی این چک است. صفحه را دوباره بارگذاری کنید و وضعیت چک را بررسی کنید.
 Select the supplier the cheque is endorsed to,تأمین‌کننده‌ای را که چک به او خرج می‌شود انتخاب کنید
 "Cheque {0}: {1}, Sayad ID {2}, due {3}",چک {0}: {1}، شناسه صیادی {2}، سررسید {3}
 Submit the cheque first,ابتدا چک را ثبت نهایی کنید

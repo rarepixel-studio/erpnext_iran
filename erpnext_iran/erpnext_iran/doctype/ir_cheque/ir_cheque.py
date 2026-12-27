@@ -88,7 +88,8 @@ class IRCheque(Document):
 				frappe.throw(_("Set {0}").format(_(self.meta.get_label(fieldname))))
 
 	def on_submit(self):
-		self.apply("submit", self.issue_date or nowdate())
+		# Only the initial submission can start without a previous status.
+		self._post_movement("submit", self.issue_date or nowdate(), current=None)
 		self.update_cheque_book()
 
 	def on_cancel(self):
@@ -109,8 +110,10 @@ class IRCheque(Document):
 			frappe.db.set_value("IR Cheque Book", self.cheque_book, "used_leaves", used)
 
 	def apply(self, action, posting_date, endorsee=None):
-		"""Move the cheque to its next status and post the ledger lines of the step."""
-		current = None if action == "submit" else self.status
+		"""Apply a follow-up action against the cheque's actual status."""
+		return self._post_movement(action, posting_date, current=self.status or "Draft", endorsee=endorsee)
+
+	def _post_movement(self, action, posting_date, *, current, endorsee=None):
 		step = next_step(self.cheque_type, action, current)
 		if not step:
 			frappe.throw(_("Cannot {0}: the cheque is {1}").format(_(ACTION_LABELS.get(action, action)), _(current or "Draft")))
@@ -198,7 +201,11 @@ ACTION_LABELS = {
 
 @frappe.whitelist()
 def make_movement(name, action, posting_date=None, bank_account=None, endorsee=None):
-	cheque = frappe.get_doc("IR Cheque", name)
+	# Lock before checking the status. A stale snapshot can fail at the lock itself.
+	try:
+		cheque = frappe.get_doc("IR Cheque", name, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.throw(_("Another transaction is updating this cheque. Reload it and check its status."))
 	cheque.check_permission("submit")
 	if cheque.docstatus != 1:
 		frappe.throw(_("Submit the cheque first"))

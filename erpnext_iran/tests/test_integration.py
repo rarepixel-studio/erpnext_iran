@@ -613,6 +613,18 @@ class TestIranLocalization(FrappeTestCase):
 			)
 			return doc.insert()
 
+		def assert_replay_rejected(doc, action):
+			doc.reload()
+			status = doc.status
+			entries = [m.journal_entry for m in doc.movements]
+			filters = {"company": COMPANY, "cheque_no": doc.serial or doc.sayad_id}
+			count = frappe.db.count("Journal Entry", filters)
+			self.assertRaises(frappe.ValidationError, make_movement, doc.name, action, "2026-12-16")
+			doc.reload()
+			self.assertEqual(doc.status, status)
+			self.assertEqual([m.journal_entry for m in doc.movements], entries)
+			self.assertEqual(frappe.db.count("Journal Entry", filters), count)
+
 		# received cheque: register, deposit, clear
 		before = balances()
 		received = cheque("Received", "۱۱۱۱۲۲۲۲۳۳۳۳۴۴۴۴", 5_000_000, serial="۱۲۳۴۵")
@@ -620,13 +632,17 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual(received.notes_account, notes_receivable)
 		received.submit()
 		self.assertEqual(received.status, "Received")
+		assert_replay_rejected(received, "submit")
 		self.assertEqual(changes(before), {"notes_receivable": 5_000_000, "customer": -5_000_000})
 		self.assertEqual(get_actions(received.name), ["deposit", "clear", "bounce", "endorse"])
 
 		make_movement(received.name, "deposit", "2026-12-14", bank_account=bank)
+		assert_replay_rejected(received, "deposit")
 		self.assertEqual(changes(before), {"in_collection": 5_000_000, "customer": -5_000_000})
 		result = make_movement(received.name, "clear", "2026-12-16")
 		self.assertEqual(result["status"], "Cleared")
+		assert_replay_rejected(received, "submit")
+		assert_replay_rejected(received, "clear")
 		self.assertEqual(changes(before), {"bank": 5_000_000, "customer": -5_000_000})
 		received.reload()
 		self.assertEqual([m.to_status for m in received.movements], ["Received", "Deposited", "Cleared"])
@@ -659,6 +675,7 @@ class TestIranLocalization(FrappeTestCase):
 		issued = cheque("Issued", "9999000011112222", 3_000_000, cheque_book=book.name, serial="1001")
 		self.assertEqual((issued.bank_account, issued.notes_account), (bank, notes_payable))
 		issued.submit()
+		assert_replay_rejected(issued, "submit")
 		self.assertEqual(frappe.db.get_value("IR Cheque Book", book.name, "used_leaves"), 1)
 		self.assertRaises(frappe.ValidationError, cheque, "Issued", "9999000011113333", 1_000,
 						  cheque_book=book.name, serial="1001")  # fmt: skip
