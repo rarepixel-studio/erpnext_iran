@@ -193,8 +193,17 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertIn("210201", accounts)
 		company = frappe.get_doc("Company", COMPANY)
 		self.assertEqual(company.default_receivable_account, get_account(COMPANY, "110301"))
+		self.assertEqual(company.default_payable_account, get_account(COMPANY, "210101"))
 		self.assertEqual(company.default_income_account, get_account(COMPANY, "4101"))
 		self.assertEqual(company.round_off_account, get_account(COMPANY, "5213"))
+		for field, number, root, account_type in (
+			("default_advance_received_account", "210301", "Liability", "Receivable"),
+			("default_advance_paid_account", "110601", "Asset", "Payable"),
+		):
+			with self.subTest(field=field):
+				self.assertEqual(company.get(field), get_account(COMPANY, number))
+				account = frappe.get_doc("Account", company.get(field))
+				self.assertEqual((account.root_type, account.account_type), (root, account_type))
 
 	def test_tax_templates(self):
 		template = frappe.get_doc("Sales Taxes and Charges Template", {"company": COMPANY})

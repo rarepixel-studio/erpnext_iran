@@ -63,6 +63,14 @@ class TestChartOfAccounts(unittest.TestCase):
 			if "account_type" in node:
 				self.assertIn(node["account_type"], ACCOUNT_TYPES, name)
 
+	def test_advance_account_types(self):
+		defaults = literal_assignment(APP / "setup" / "chart_of_accounts.py", "COMPANY_DEFAULTS")
+		accounts = {node["account_number"]: node for _, node, *_ in self.accounts}
+		received = accounts[defaults["default_advance_received_account"]]
+		paid = accounts[defaults["default_advance_paid_account"]]
+		self.assertEqual(received.get("account_type"), "Receivable")
+		self.assertEqual(paid.get("account_type"), "Payable")
+
 	def test_company_default_accounts_exist_as_leaves(self):
 		mapping = literal_assignment(APP / "setup" / "chart_of_accounts.py", "COMPANY_DEFAULTS")
 		leaves = {node["account_number"] for _, node, _, _, has_children in self.accounts if not has_children}
