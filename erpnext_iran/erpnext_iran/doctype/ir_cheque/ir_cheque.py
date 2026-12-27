@@ -11,6 +11,7 @@ from erpnext_iran.cheques.core import (
 	RECEIVED,
 	allowed_actions,
 	is_valid_sayad_id,
+	leaf_number,
 	next_step,
 	normalize_sayad_id,
 	serial_in_book,
@@ -63,21 +64,31 @@ class IRCheque(Document):
 	def validate_cheque_book(self):
 		if self.cheque_type != ISSUED or not self.cheque_book:
 			return
-		book = frappe.get_cached_doc("IR Cheque Book", self.cheque_book)
+		# Lock the book even when no leaf has been reserved yet. Read current rows
+		# after acquiring the lock, including serials saved before this validation.
+		try:
+			book = frappe.get_doc("IR Cheque Book", self.cheque_book, for_update=True)
+			reserved = frappe.db.get_values(
+				"IR Cheque",
+				{"cheque_book": book.name, "docstatus": ["<", 2], "name": ["!=", self.name]},
+				["name", "serial"],
+				order_by=None,
+				for_update=True,
+			)
+		except frappe.QueryDeadlockError:
+			frappe.throw(_("Another transaction is updating this cheque book. Reload it and check the serial."))
 		if book.company != self.company:
 			frappe.throw(_("Cheque Book {0} belongs to another company").format(self.cheque_book))
-		if not serial_in_book(self.serial or "", book.first_serial, book.leaves):
+		if not serial_in_book(self.serial, book.first_serial, book.leaves):
 			frappe.throw(
 				_("Serial {0} is not a leaf of cheque book {1} ({2} to {3})").format(
 					self.serial, book.series or book.name, book.first_serial, book.first_serial + book.leaves - 1
 				)
 			)
-		used = frappe.db.get_value(
-			"IR Cheque",
-			{"cheque_book": self.cheque_book, "serial": self.serial, "docstatus": ["<", 2], "name": ["!=", self.name]},
-		)
-		if used:
-			frappe.throw(_("Leaf {0} of this cheque book is already used by {1}").format(self.serial, used))
+		number = leaf_number(self.serial)
+		for name, serial in reserved:
+			if leaf_number(serial) == number:
+				frappe.throw(_("Leaf {0} of this cheque book is already used by {1}").format(self.serial, name))
 		self.series = self.series or book.series
 		self.bank = self.bank or book.bank
 		self.bank_account = self.bank_account or book.bank_account

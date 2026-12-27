@@ -224,6 +224,7 @@ Account {0} does not belong to company {1},حساب {0} متعلق به شرکت
 Cheque Book {0} belongs to another company,دسته‌چک {0} متعلق به شرکت دیگری است
 Serial {0} is not a leaf of cheque book {1} ({2} to {3}),سریال {0} از برگ‌های دسته‌چک {1} ({2} تا {3}) نیست
 Leaf {0} of this cheque book is already used by {1},برگ {0} این دسته‌چک قبلاً در {1} استفاده شده است
+Another transaction is updating this cheque book. Reload it and check the serial.,تراکنش دیگری در حال به‌روزرسانی این دسته‌چک است. صفحه را دوباره بارگذاری کنید و سریال برگ را بررسی کنید.
 Set {0},{0} را مشخص کنید
 Cannot {0}: the cheque is {1},«{0}» ممکن نیست؛ وضعیت چک {1} است
 Another transaction is updating this cheque. Reload it and check its status.,تراکنش دیگری در حال به‌روزرسانی این چک است. صفحه را دوباره بارگذاری کنید و وضعیت چک را بررسی کنید.

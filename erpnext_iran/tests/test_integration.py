@@ -674,11 +674,18 @@ class TestIranLocalization(FrappeTestCase):
 		before = balances()
 		issued = cheque("Issued", "9999000011112222", 3_000_000, cheque_book=book.name, serial="1001")
 		self.assertEqual((issued.bank_account, issued.notes_account), (bank, notes_payable))
+		# Drafts reserve a leaf too, regardless of leading zeros or digit script.
+		with self.assertRaisesRegex(frappe.ValidationError, issued.name):
+			cheque("Issued", "9999000011113333", 1_000, cheque_book=book.name, serial="01001")
 		issued.submit()
 		assert_replay_rejected(issued, "submit")
 		self.assertEqual(frappe.db.get_value("IR Cheque Book", book.name, "used_leaves"), 1)
-		self.assertRaises(frappe.ValidationError, cheque, "Issued", "9999000011113333", 1_000,
-						  cheque_book=book.name, serial="1001")  # fmt: skip
+		for serial in ("1001", "01001", "۱۰۰۱", "١٠٠١", "۰۰1٠0۱"):
+			with self.subTest(serial=serial), self.assertRaisesRegex(frappe.ValidationError, issued.name):
+				cheque("Issued", "9999000011113333", 1_000, cheque_book=book.name, serial=serial)
+		cheque("Issued", "9999000011113333", 1_000, cheque_book=book.name, serial="1002")
+		other_book = frappe.copy_doc(book).insert()
+		cheque("Issued", "9999000011114444", 1_000, cheque_book=other_book.name, serial="1001")
 		self.assertEqual(changes(before), {"notes_payable": -3_000_000, "supplier": 3_000_000})
 		make_movement(issued.name, "clear", "2026-12-15")
 		self.assertEqual(changes(before), {"bank": -3_000_000, "supplier": 3_000_000})
@@ -698,6 +705,16 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual({frappe.db.get_value("Journal Entry", je, "docstatus") for je in entries}, {2})
 		self.assertEqual(frappe.db.get_value("IR Cheque", issued.name, "status"), "Cancelled")
 		self.assertEqual(frappe.db.get_value("IR Cheque Book", book.name, "used_leaves"), 0)
+
+		# A cancelled cheque frees its leaf. Keep the printed serial on the replacement.
+		replacement = cheque("Issued", "9999000011115555", 1_000, cheque_book=book.name, serial="۰۰۱۰۰۱")
+		replacement.submit()
+		replacement.reload()
+		self.assertEqual(replacement.serial, "۰۰۱۰۰۱")
+		entry = replacement.movements[0].journal_entry
+		self.assertEqual(frappe.db.get_value("Journal Entry", entry, "cheque_no"), replacement.serial)
+		with self.assertRaisesRegex(frappe.ValidationError, replacement.name):
+			cheque("Issued", "9999000011116666", 1_000, cheque_book=book.name, serial="1001")
 
 	def moadian_env(self):
 		"""(mock server, key path, invoice(rate) -> submitted invoice name, status(name)) with the

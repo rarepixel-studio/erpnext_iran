@@ -4,6 +4,7 @@ from erpnext_iran.cheques.core import (
 	TRANSITIONS,
 	allowed_actions,
 	is_valid_sayad_id,
+	leaf_number,
 	next_step,
 	normalize_sayad_id,
 	serial_in_book,
@@ -53,7 +54,19 @@ class TestSayadId(unittest.TestCase):
 		self.assertFalse(is_valid_sayad_id(None))
 		self.assertEqual(normalize_sayad_id(" ۱۲۳۴ ۵۶۷۸ ۹۰۱۲ ۳۴۵۶ "), "1234567890123456")
 
+
+class TestChequeBook(unittest.TestCase):
+	def test_leaf_number(self):
+		for serial in (1001, "1001", "01001", " ۰۰۱۰۰۱ ", "٠١٠٠١", "۰۰1٠0۱"):
+			with self.subTest(serial=serial):
+				self.assertEqual(leaf_number(serial), 1001)
+		self.assertEqual(leaf_number("۰۰۰"), 0)
+		for invalid in (None, "", "1001A", "10-01"):
+			self.assertIsNone(leaf_number(invalid))
+
 	def test_serial_in_book(self):
+		self.assertTrue(serial_in_book("۰۰۰", 0, 1))
+		self.assertFalse(serial_in_book(None, 0, 1))
 		self.assertTrue(serial_in_book("100", 100, 25))
 		self.assertTrue(serial_in_book("۱۲۴", 100, 25))
 		self.assertFalse(serial_in_book("125", 100, 25))

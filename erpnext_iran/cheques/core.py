@@ -55,9 +55,14 @@ def is_valid_sayad_id(value):
 	return bool(re.fullmatch(r"\d{16}", normalize_sayad_id(value)))
 
 
-def serial_in_book(serial, first_serial, leaves):
+def leaf_number(serial):
+	"""Numeric identity of a leaf, independent of the printed digits and padding."""
 	try:
-		serial = int(to_english_digits(str(serial)))
-	except ValueError:
-		return False
-	return int(first_serial) <= serial < int(first_serial) + int(leaves)
+		return int(to_english_digits(serial))
+	except (TypeError, ValueError):
+		return None
+
+
+def serial_in_book(serial, first_serial, leaves):
+	number = leaf_number(serial)
+	return number is not None and int(first_serial) <= number < int(first_serial) + int(leaves)
