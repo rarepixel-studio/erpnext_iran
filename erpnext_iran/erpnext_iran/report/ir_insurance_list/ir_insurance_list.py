@@ -4,8 +4,8 @@ from frappe import _
 
 from erpnext_iran.payroll.lists import get_slips, total_row
 
-AMOUNTS = ["monthly_wage", "insurable_benefits", "ir_insurable_wage", "ir_employee_insurance",
-		   "ir_employer_insurance", "total_insurance"]  # fmt: skip
+AMOUNTS = ["monthly_wage", "ceiling_adjustment", "insurable_benefits", "ir_insurable_wage",
+		   "ir_employee_insurance", "ir_employer_insurance", "total_insurance"]  # fmt: skip
 
 
 def execute(filters=None):
@@ -17,7 +17,9 @@ def execute(filters=None):
 
 
 def columns():
-	money = lambda fieldname, label: {"fieldname": fieldname, "label": label, "fieldtype": "Currency", "width": 140}  # noqa: E731
+	def money(fieldname, label, width=140):
+		return {"fieldname": fieldname, "label": label, "fieldtype": "Currency", "width": width}
+
 	return [
 		{"fieldname": "employee", "label": _("Employee"), "fieldtype": "Link", "options": "Employee", "width": 120},
 		{"fieldname": "employee_name", "label": _("Employee Name"), "fieldtype": "Data", "width": 170},
@@ -26,6 +28,7 @@ def columns():
 		{"fieldname": "payment_days", "label": _("Days Worked"), "fieldtype": "Float", "width": 80},
 		money("daily_wage", _("Daily Wage")),
 		money("monthly_wage", _("Monthly Wage")),
+		money("ceiling_adjustment", _("Monthly Wage Above Ceiling"), 210),
 		money("insurable_benefits", _("Insurable Benefits")),
 		money("ir_insurable_wage", _("Insurable Wage")),
 		money("ir_employee_insurance", _("Employee Share")),

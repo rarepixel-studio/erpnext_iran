@@ -1238,9 +1238,10 @@ class TestIranLocalization(FrappeTestCase):
 		row = next(r for r in ir_insurance_list.execute(filters)[1] if r.get("name") == slip.name)
 		self.assertEqual((row["payment_days"], row["daily_wage"], row["ir_insurance_number"]), (30, 10_000_000, "0012345678"))
 		self.assertEqual(row["insurable_benefits"], insurable - 300_000_000)
+		self.assertEqual(row["ceiling_adjustment"], 0)
 		self.assertEqual(row["total_insurance"], amounts["IR_SS"] + slip.ir_employer_insurance)
-		row = next(r for r in ir_salary_tax_list.execute(filters)[1] if r.get("name") == slip.name)
-		self.assertEqual((row["ir_taxable_income"], row["ir_salary_tax"]), (taxable, amounts["IR_TAX"]))
+		tax_row = next(r for r in ir_salary_tax_list.execute(filters)[1] if r.get("name") == slip.name)
+		self.assertEqual((tax_row["ir_taxable_income"], tax_row["ir_salary_tax"]), (taxable, amounts["IR_TAX"]))
 
 		# the list files for the social security portal
 		frappe.db.set_value("Company", COMPANY, {"ir_ss_workshop_code": "1234567890", "ir_ss_workshop_address": "تهران"})
@@ -1257,6 +1258,10 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual((int(worker["DSW_INC"]), int(worker["DSW_SPOUSE"])), (amounts["IR_S"], amounts["IR_M"]))
 		self.assertEqual(int(worker["DSW_MASH"]), insurable)
 		self.assertEqual(int(worker["DSW_MAZ"]), insurable - 300_000_000 - amounts["IR_S"] - amounts["IR_M"])
+		self.assertEqual(int(worker["DSW_MAZ"]), row["other_insurable_benefits"])
+		self.assertEqual(
+			sum(int(worker[k]) for k in ("DSW_MAZ", "DSW_INC", "DSW_SPOUSE")), row["insurable_benefits"]
+		)
 		self.assertEqual((int(worker["DSW_TOTL"]), int(worker["DSW_BIME"])), (gross, amounts["IR_SS"]))
 		workshop = read_dbf(kar)[0]
 		self.assertEqual(workshop["DSK_ADRS"], encode("تهران"))
@@ -1275,7 +1280,37 @@ class TestIranLocalization(FrappeTestCase):
 			{"doctype": "Salary Slip", "employee": employee.name, "posting_date": "2026-12-21",
 			 "start_date": "2026-11-22", "end_date": "2026-12-21", "payroll_frequency": "Monthly"}
 		).insert()  # fmt: skip
-		self.assertEqual(high.ir_insurable_wage, 7 * 5_541_850 * 30)
+		ceiling = 7 * 5_541_850 * 30
+		self.assertEqual(high.ir_insurable_wage, ceiling)
+		high.submit()
+		filters["month"] = "9"
+		columns, rows = ir_insurance_list.execute(filters)
+		self.assertIn("ceiling_adjustment", [column["fieldname"] for column in columns])
+		row = next(r for r in rows if r.get("name") == high.name)
+		self.assertEqual(row["monthly_wage"], 1_800_000_000)
+		self.assertEqual(row["ceiling_adjustment"], 636_211_500)
+		self.assertEqual(row["insurable_benefits"], 0)
+		self.assertEqual(row["ir_insurable_wage"], ceiling)
+		self.assertEqual(row["ir_employee_insurance"], round(ceiling * 0.07))
+		self.assertEqual(row["ir_employer_insurance"], round(ceiling * 0.23))
+		for r in rows:  # including the total
+			self.assertEqual(
+				r["monthly_wage"] - r["ceiling_adjustment"] + r["insurable_benefits"], r["ir_insurable_wage"]
+			)
+
+		kar, wor = dsk.build(filters)
+		worker = next(r for r in read_dbf(wor) if r["DSW_ID1"] == "12345678")
+		self.assertEqual(int(worker["DSW_MAH"]), row["monthly_wage"])
+		self.assertEqual(int(worker["DSW_MAZ"]), 0)
+		self.assertEqual((int(worker["DSW_INC"]), int(worker["DSW_SPOUSE"])), (15_000_000, 5_000_000))
+		self.assertEqual(int(worker["DSW_MASH"]), row["ir_insurable_wage"])
+		self.assertEqual(int(worker["DSW_BIME"]), row["ir_employee_insurance"])
+		workshop = read_dbf(kar)[0]
+		self.assertEqual(int(workshop["DSK_TMASH"]), rows[-1]["ir_insurable_wage"])
+		self.assertEqual(int(workshop["DSK_TBIME"]), rows[-1]["ir_employee_insurance"])
+		self.assertEqual(
+			int(workshop["DSK_TKOSO"]) + int(workshop["DSK_BIC"]), rows[-1]["ir_employer_insurance"]
+		)
 
 
 def read_dbf(data):

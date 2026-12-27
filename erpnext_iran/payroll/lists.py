@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext_iran.payroll.core import insurance_breakdown
 from erpnext_iran.payroll.salary_slip import payroll_year
 from erpnext_iran.utils.jalali_periods import period_range
 
@@ -40,21 +41,31 @@ def get_slips(filters):
 			fields=["name", "ir_national_id", "ir_insurance_number"],
 		)
 	}
-	base_wage = {
-		row.parent: flt(row.amount)
-		for row in frappe.get_all(
-			"Salary Detail",
-			filters={"parenttype": "Salary Slip", "parent": ["in", [s.name for s in slips]], "abbr": "IR_B"},
-			fields=["parent", "amount"],
-		)
-	}
+	parts = {}
+	for row in frappe.get_all(
+		"Salary Detail",
+		filters={
+			"parenttype": "Salary Slip",
+			"parentfield": "earnings",
+			"parent": ["in", [s.name for s in slips]],
+			"abbr": ["in", ["IR_B", "IR_S", "IR_M"]],
+		},
+		fields=["parent", "abbr", "amount"],
+	):
+		amounts = parts.setdefault(row.parent, {})
+		amounts[row.abbr] = amounts.get(row.abbr, 0) + flt(row.amount)
+
 	for slip in slips:
 		employee = employees.get(slip.employee) or frappe._dict()
 		slip.ir_national_id = employee.ir_national_id
 		slip.ir_insurance_number = employee.ir_insurance_number
-		slip.monthly_wage = base_wage.get(slip.name, 0)
+		amounts = parts.get(slip.name, {})
+		slip.update(
+			insurance_breakdown(
+				slip.ir_insurable_wage, amounts.get("IR_B"), amounts.get("IR_S"), amounts.get("IR_M")
+			)
+		)
 		slip.daily_wage = slip.monthly_wage / flt(slip.payment_days) if slip.payment_days else 0
-		slip.insurable_benefits = flt(slip.ir_insurable_wage) - slip.monthly_wage
 		slip.total_insurance = flt(slip.ir_employee_insurance) + flt(slip.ir_employer_insurance)
 		slip.exempt_insurance = flt(slip.gross_pay) - flt(slip.ir_taxable_income)
 	return slips

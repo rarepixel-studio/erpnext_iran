@@ -122,7 +122,6 @@ def build(filters):
 	from_date, to_date = period_range(year, str(month))
 	list_no = str(filters.get("list_no") or "1").zfill(2)
 	rate = cint(frappe.get_cached_value("IR Payroll Year", str(year), "employer_insurance_rate"))
-	parts = _component_amounts([s.name for s in slips])
 	employees = {e.name: e for e in frappe.get_all("Employee", filters={"name": ["in", [s.employee for s in slips]]},
 												   fields=list(EMPLOYEE_FIELDS))}  # fmt: skip
 
@@ -134,11 +133,7 @@ def build(filters):
 			problems.append(_("{0}: social security number {1} is missing or longer than 8 digits").format(
 				slip.employee_name, employee.ir_insurance_number or "-"))  # fmt: skip
 			continue
-		amounts = parts.get(slip.name, {})
 		days = cint(slip.payment_days)
-		monthly = flt(amounts.get("IR_B"))
-		seniority, marital = flt(amounts.get("IR_S")), flt(amounts.get("IR_M"))
-		insurable = flt(slip.ir_insurable_wage)  # after the ceiling, the base the shares are on
 		joined = employee.date_of_joining and from_date <= getdate(employee.date_of_joining) <= to_date
 		left = employee.relieving_date and from_date <= getdate(employee.relieving_date) <= to_date
 		workers.append({
@@ -151,11 +146,11 @@ def build(filters):
 			"DSW_NAT": employee.ir_nationality or "ایرانی", "DSW_OCP": employee.designation,
 			"DSW_SDATE": jalali_date(employee.date_of_joining) if joined else "",
 			"DSW_EDATE": jalali_date(employee.relieving_date) if left else "",
-			"DSW_DD": days, "DSW_ROOZ": round(monthly / days) if days else 0, "DSW_MAH": monthly,
-			"DSW_MAZ": max(insurable - monthly - seniority - marital, 0), "DSW_MASH": insurable,
+			"DSW_DD": days, "DSW_ROOZ": round(slip.monthly_wage / days) if days else 0, "DSW_MAH": slip.monthly_wage,
+			"DSW_MAZ": slip.other_insurable_benefits, "DSW_MASH": slip.ir_insurable_wage,
 			"DSW_TOTL": slip.gross_pay, "DSW_BIME": slip.ir_employee_insurance, "DSW_PRATE": 0,
 			"DSW_JOB": digits_only(employee.ir_ss_job_code), "PER_NATCOD": digits_only(employee.ir_national_id),
-			"DSW_INC": seniority, "DSW_SPOUSE": str(int(round(marital))),
+			"DSW_INC": slip.seniority, "DSW_SPOUSE": str(slip.marital_allowance),
 		})  # fmt: skip
 	if problems:
 		frappe.throw("<br>".join(problems), title=_("Fix these employees first"))
@@ -178,15 +173,6 @@ def build(filters):
 		"DSK_INC": total("DSW_INC"), "DSK_SPOUSE": total("DSW_SPOUSE"),
 	}  # fmt: skip
 	return dbf(KAR_FIELDS, [workshop_row]), dbf(WOR_FIELDS, workers)
-
-
-def _component_amounts(slip_names):
-	amounts = {}
-	for row in frappe.get_all("Salary Detail", filters={"parenttype": "Salary Slip", "parent": ["in", slip_names]},
-							  fields=["parent", "abbr", "amount"]):  # fmt: skip
-		amounts.setdefault(row.parent, {})
-		amounts[row.parent][row.abbr] = amounts[row.parent].get(row.abbr, 0) + flt(row.amount)
-	return amounts
 
 
 @frappe.whitelist()

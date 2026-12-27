@@ -19,6 +19,24 @@ def insurance(insurable, ceiling, employee_rate, employer_rate):
 	return base, rial(base * float(employee_rate) / 100), rial(base * float(employer_rate) / 100)
 
 
+def insurance_breakdown(insurable_wage, monthly_wage, seniority, marital):
+	"""Reconcile the paid monthly wage with the slip's already capped insurance base.
+
+	The report includes covered allowances in benefits. List Disk records the full seniority
+	and marital amounts separately, leaving only the remaining covered benefits in DSW_MAZ.
+	"""
+	monthly, seniority, marital = rial(monthly_wage), rial(seniority), rial(marital)
+	difference = rial(insurable_wage) - monthly
+	return {
+		"monthly_wage": monthly,
+		"ceiling_adjustment": max(-difference, 0),
+		"insurable_benefits": max(difference, 0),
+		"seniority": seniority,
+		"marital_allowance": marital,
+		"other_insurable_benefits": max(difference - seniority - marital, 0),
+	}
+
+
 def salary_tax(taxable, brackets):
 	"""Progressive tax. brackets: [(from amount, rate %)], the first usually (0, 0) for the
 	exempt part; each rate applies to the part of taxable above its "from" up to the next one."""

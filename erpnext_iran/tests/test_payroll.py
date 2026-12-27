@@ -1,7 +1,13 @@
 import datetime
 import unittest
 
-from erpnext_iran.payroll.core import insurance, salary_tax, taxable_income, years_of_service
+from erpnext_iran.payroll.core import (
+	insurance,
+	insurance_breakdown,
+	salary_tax,
+	taxable_income,
+	years_of_service,
+)
 
 # 1405 monthly brackets (rial): exempt to 400m, 10% to 800m, 15% to 1,000m, 20% to 1,200m,
 # 25% to 1,400m, 30% above
@@ -32,6 +38,22 @@ class TestInsurance(unittest.TestCase):
 	def test_ceiling(self):
 		ceiling = 7 * 5_541_850 * 30  # 1405, a 30-day month
 		self.assertEqual(insurance(2_000_000_000, ceiling, 7, 23)[0], 1_163_788_500)
+
+	def test_insurance_breakdown(self):
+		# The report includes covered allowances in benefits. The DBF lists two of them separately.
+		for monthly, insured, benefits, other, excess in (
+			(100, 150, 50, 30, 0),
+			(100, 110, 10, 0, 0),  # only part of the allowances fits
+			(100, 100, 0, 0, 0),
+			(150, 100, 0, 0, 50),
+			(0, 0, 0, 0, 0),
+		):
+			with self.subTest(monthly=monthly, insured=insured):
+				parts = insurance_breakdown(insured, monthly, 15, 5)
+				self.assertEqual(parts["ceiling_adjustment"], excess)
+				self.assertEqual(parts["insurable_benefits"], benefits)
+				self.assertEqual(parts["other_insurable_benefits"], other)
+				self.assertEqual(parts["monthly_wage"] - excess + benefits, insured)
 
 	def test_taxable_income(self):
 		# 2/7 of the employee's 7% share is exempt from salary tax
