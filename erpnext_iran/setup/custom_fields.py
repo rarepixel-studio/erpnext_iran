@@ -57,6 +57,15 @@ def get_custom_fields():
 			"length": 6,
 			"description": "Moadian unique fiscal memory ID (overrides Iran Localization Settings)",
 			"insert_after": "ir_registration_number",
+		},
+		{
+			"fieldname": "ir_vat_output_account",
+			"label": "VAT Output Account",
+			"fieldtype": "Link",
+			"options": "Account",
+			"description": "Leave empty when using the Iranian chart",
+			"no_copy": 1,
+			"insert_after": "ir_moadian_memory_id",
 		}
 	]
 	return {
@@ -103,6 +112,16 @@ def get_custom_fields():
 			}
 		],
 		"Sales Invoice": [
+			{
+				"fieldname": "ir_vat_output_account",
+				"label": "VAT Output Account",
+				"fieldtype": "Link",
+				"options": "Account",
+				"read_only": 1,
+				"no_copy": 1,
+				"hidden": 1,
+				"insert_after": "ir_is_export",
+			},
 			{
 				"fieldname": "ir_section",
 				"label": "Iran / Moadian",

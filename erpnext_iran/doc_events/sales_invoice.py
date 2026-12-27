@@ -6,6 +6,11 @@ from erpnext_iran.utils.settings import get_settings
 
 
 def validate(doc, method=None):
+	from erpnext_iran.setup.taxes import vat_output_account
+
+	# Preserve the account used at posting, even if the company changes its chart later.
+	if doc.company and doc.docstatus != 2:
+		doc.ir_vat_output_account = vat_output_account(doc.company)
 	if doc.posting_date:
 		doc.ir_jalali_posting_date = format_jalali(doc.posting_date)
 	if doc.is_new() and not doc.get("ir_is_export") and is_foreign_address(doc.customer_address):
@@ -19,11 +24,7 @@ def validate(doc, method=None):
 
 
 def charges_vat(doc):
-	from erpnext_iran.setup.chart_of_accounts import get_account
-	from erpnext_iran.setup.taxes import VAT_OUTPUT_ACCOUNT_NUMBER
-
-	vat_account = get_account(doc.company, VAT_OUTPUT_ACCOUNT_NUMBER)
-	return any(row.account_head == vat_account and row.tax_amount for row in doc.get("taxes") or [])
+	return any(row.account_head == doc.ir_vat_output_account and row.tax_amount for row in doc.get("taxes") or [])
 
 
 def is_foreign_address(address):

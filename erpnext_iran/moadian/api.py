@@ -9,6 +9,7 @@ from frappe.utils import get_datetime, get_system_timezone
 
 from erpnext_iran.moadian.payload import InvoiceTaxError, build_payload, compute_invoice_lines, validate_payload
 from erpnext_iran.moadian.taxid import generate_tax_id
+from erpnext_iran.setup.taxes import vat_output_account
 from erpnext_iran.utils.settings import get_settings
 
 
@@ -31,7 +32,8 @@ def assign_tax_id(doc, timestamp=None):
 
 
 def get_invoice_lines(doc):
-	lines = compute_invoice_lines(doc, get_settings().vat_rate)
+	account = doc.get("ir_vat_output_account") or vat_output_account(doc.company)
+	lines = compute_invoice_lines(doc, get_settings().vat_rate, vat_account=account)
 	unit_codes = {}
 	for line, row in zip(lines, doc.items):
 		if row.uom not in unit_codes:

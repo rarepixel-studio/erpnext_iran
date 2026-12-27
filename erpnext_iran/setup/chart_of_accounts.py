@@ -54,6 +54,7 @@ def apply_chart(company):
 	)
 
 	frappe.local.flags.ignore_root_company_validation = True
+	frappe.db.set_value("Company", company, "ir_vat_output_account", None)
 	frappe.db.sql("update `tabWarehouse` set account = NULL where company = %s", company)
 	# ERPNext creates these with the company and checks links when it deletes the accounts below
 	for name in frappe.get_all("Item Tax Template", filters={"company": company}, pluck="name"):

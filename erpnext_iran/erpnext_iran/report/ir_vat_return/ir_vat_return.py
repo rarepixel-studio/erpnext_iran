@@ -11,7 +11,7 @@ from frappe.query_builder.functions import Sum
 from frappe.utils import flt
 
 from erpnext_iran.setup.chart_of_accounts import get_account
-from erpnext_iran.setup.taxes import VAT_INPUT_ACCOUNT_NUMBER, VAT_OUTPUT_ACCOUNT_NUMBER
+from erpnext_iran.setup.taxes import VAT_INPUT_ACCOUNT_NUMBER, vat_output_account
 from erpnext_iran.utils.jalali import format_jalali
 from erpnext_iran.utils.jalali_periods import period_range
 from erpnext_iran.utils.vat import classify_invoice
@@ -43,7 +43,7 @@ def execute(filters=None):
 	from_date, to_date = get_date_range(filters)
 	currency = frappe.get_cached_value("Company", filters.company, "default_currency")
 	accounts = {
-		"Sales": filters.vat_output_account or get_account(filters.company, VAT_OUTPUT_ACCOUNT_NUMBER),
+		"Sales": filters.vat_output_account or vat_output_account(filters.company),
 		"Purchases": filters.vat_input_account or get_account(filters.company, VAT_INPUT_ACCOUNT_NUMBER),
 	}
 	for side, account in accounts.items():

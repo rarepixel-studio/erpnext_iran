@@ -41,6 +41,11 @@ def normalize_names(doc, method=None):
 
 
 def validate_party(doc, method=None):
+	if doc.doctype == "Company" and doc.get("ir_vat_output_account"):
+		from erpnext_iran.setup.taxes import validate_output_account
+
+		validate_output_account(doc.name, doc.ir_vat_output_account)
+
 	settings = get_settings()
 	normalize_names(doc)
 

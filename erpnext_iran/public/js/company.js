@@ -1,4 +1,9 @@
 frappe.ui.form.on("Company", {
+	setup(frm) {
+		frm.set_query("ir_vat_output_account", () => ({
+			filters: { company: frm.doc.name, is_group: 0, account_type: "Tax" },
+		}));
+	},
 	refresh(frm) {
 		if (frm.is_new()) return;
 		frm.add_custom_button(__("Iran Setup"), () => erpnext_iran.company_setup_dialog(frm), __("Manage"));

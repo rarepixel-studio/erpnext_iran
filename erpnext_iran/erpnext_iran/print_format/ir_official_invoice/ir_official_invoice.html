@@ -99,17 +99,27 @@
 			<td class="num">{{ n(line.discount) }}</td>
 			<td class="num">{{ n(line.after_discount) }}</td>
 			<td class="num">{{ n(line.vat_amount) }}</td>
-			<td class="num">{{ n(line.total) }}</td>
+			<td class="num">{{ n(line.after_discount + line.vat_amount) }}</td>
 		</tr>
 		{%- endfor %}
 		<tr>
-			<td colspan="6" style="text-align: center"><b>جمع کل</b></td>
+			<td colspan="6" style="text-align: center"><b>{{ "جمع پیش از سایر هزینه‌ها" if totals.other_charges else "جمع کل" }}</b></td>
 			<td class="num"><b>{{ n(totals.before_discount) }}</b></td>
 			<td class="num"><b>{{ n(totals.discount) }}</b></td>
 			<td class="num"><b>{{ n(totals.after_discount) }}</b></td>
 			<td class="num"><b>{{ n(totals.vat_amount) }}</b></td>
+			<td class="num"><b>{{ n(totals.after_discount + totals.vat_amount) }}</b></td>
+		</tr>
+		{%- if totals.other_charges %}
+		<tr>
+			<td colspan="10">سایر هزینه‌ها</td>
+			<td class="num">{{ n(totals.other_charges) }}</td>
+		</tr>
+		<tr>
+			<td colspan="10"><b>جمع کل</b></td>
 			<td class="num"><b>{{ n(totals.total) }}</b></td>
 		</tr>
+		{%- endif %}
 		<tr>
 			<td colspan="11">مبلغ قابل پرداخت به حروف: <b>{{ amount_in_words_fa(totals.total) }}</b></td>
 		</tr>

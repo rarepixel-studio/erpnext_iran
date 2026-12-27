@@ -85,6 +85,12 @@ Replace chart of accounts with the Iranian standard chart,جایگزینی سر�
 Deletes the current accounts and tax templates. Only possible before any transaction.,حساب‌ها و الگوهای مالیاتی فعلی حذف می‌شوند. فقط پیش از ثبت هر سند ممکن است.
 Create VAT templates,ایجاد الگوهای مالیات بر ارزش افزوده
 VAT Output Account,حساب مالیات ارزش افزوده فروش
+Select a VAT output account belonging to {0},حساب مالیات ارزش افزوده فروش را از حساب‌های شرکت {0} انتخاب کنید
+Set the VAT Output Account for this company and check the invoice tax accounts,حساب مالیات ارزش افزوده فروش را برای این شرکت مشخص و حساب‌های مالیات فاکتور را بررسی کنید
+Cannot split a charge across repeated invoice items,تقسیم هزینه بین ردیف‌های تکراری کالا در فاکتور ممکن نیست
+Line taxes and charges do not match the invoice tax total,جمع مالیات و هزینه‌های اقلام با جمع مالیات و هزینه‌های فاکتور مطابقت ندارد
+Invoice lines do not match the posted grand total,جمع اقلام فاکتور با مبلغ نهایی ثبت‌شده مطابقت ندارد
+Moadian export does not support separate non-VAT charges on this invoice,خروجی مودیان از هزینه‌های جداگانه غیر از مالیات ارزش افزوده در این فاکتور پشتیبانی نمی‌کند
 VAT Input Account,حساب مالیات ارزش افزوده خرید
 Leave empty when using the Iranian chart,در صورت استفاده از سرفصل ایران خالی بگذارید
 Jalali Fiscal Year,سال مالی شمسی
@@ -273,7 +279,6 @@ Missing or invalid item-wise tax details on the posted invoice,جزئیات ما
 Item-wise tax detail refers to an unknown invoice row,جزئیات مالیات کالا به ردیفی اشاره دارد که در فاکتور وجود ندارد
 A fixed or per-unit charge cannot be reported as a VAT percentage,مبلغ ثابت یا هزینه به ازای هر واحد را نمی‌توان به‌عنوان درصد مالیات بر ارزش افزوده گزارش کرد
 Item-wise taxes do not match the invoice tax row,جمع مالیات اقلام با ردیف مالیات فاکتور مطابقت ندارد
-Line VAT does not match the invoice tax total,جمع مالیات بر ارزش افزوده اقلام با کل مالیات فاکتور مطابقت ندارد
 Moadian sending failed,ارسال به سامانه مودیان ناموفق بود
 Moadian inquiry failed,استعلام از سامانه مودیان ناموفق بود
 Test Moadian Connection,آزمایش اتصال به سامانه مودیان

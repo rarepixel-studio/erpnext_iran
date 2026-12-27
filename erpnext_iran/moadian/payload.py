@@ -30,65 +30,91 @@ class InvoiceTaxError(ValueError):
 	"""The recorded taxes cannot be represented safely on the official invoice."""
 
 
-def item_tax_rates(doc):
-	"""ERPNext v15 stores a JSON map by item code on each tax row."""
-	rates = {}
-	for tax in doc.get("taxes") or []:
-		detail = tax.get("item_wise_tax_detail")
-		if not detail:
-			return None
-		if isinstance(detail, str):
-			try:
-				detail = json.loads(detail)
-			except ValueError:
-				return None
-		if not isinstance(detail, dict):
-			return None
-		for item_code, value in detail.items():
-			if isinstance(value, (list, tuple)) and not value:
-				return None
-			rate = value[0] if isinstance(value, (list, tuple)) else value
-			rates[item_code] = rates.get(item_code, 0.0) + _flt(rate)
-	return rates
+def _legacy_details(tax, by_code, fallback):
+	"""v15 stores [rate, base amount] by item code, combining repeated codes."""
+	detail = tax.get("item_wise_tax_detail")
+	if isinstance(detail, str):
+		try:
+			detail = json.loads(detail)
+		except ValueError:
+			detail = None
+	if not isinstance(detail, dict):
+		if fallback is None:
+			raise InvoiceTaxError("Missing or invalid item-wise tax details on the posted invoice")
+		detail = dict.fromkeys(by_code, fallback)
+
+	for key, value in detail.items():
+		if key not in by_code:
+			raise InvoiceTaxError("Item-wise tax detail refers to an unknown invoice row")
+		rows = by_code[key]
+		if isinstance(value, (list, tuple)):
+			if not value:
+				raise InvoiceTaxError("Missing or invalid item-wise tax details on the posted invoice")
+			rate = _flt(value[0])
+			if len(rows) == 1 and len(value) > 1:
+				yield rows[0][0], rate, _flt(value[1])
+				continue
+		else:
+			rate = _flt(value)
+		# Never apply a combined amount to every occurrence of the same code.
+		if tax.get("charge_type") not in (None, "On Net Total"):
+			raise InvoiceTaxError("Cannot split a charge across repeated invoice items")
+		for index, net in rows:
+			yield index, rate, net * rate / 100
 
 
-def _taxes_by_item_row(doc):
-	"""ERPNext v16 records company-currency amounts per item/tax row, including rounding adjustments."""
+def _taxes_by_item(doc, vat_account, default_vat_rate):
+	"""Return (VAT rate, VAT amount, other charges) per item in company currency."""
+	items, taxes = doc.get("items") or [], doc.get("taxes") or []
 	details = doc.get("item_wise_tax_details")
 	if details is None:
-		return None  # v15
+		by_code = {}
+		for index, row in enumerate(items):
+			key = row.get("item_code") or row.get("item_name")
+			by_code.setdefault(key, []).append((index, _flt(row.get("base_net_amount"))))
+	else:  # v16 includes ERPNext's row-level rounding adjustments
+		indices = {row.get("name"): i for i, row in enumerate(items)}
+		by_tax = {tax.get("name"): [] for tax in taxes}
+		for detail in details:
+			item, tax = detail.get("item_row"), detail.get("tax_row")
+			if not item or item not in indices or not tax or tax not in by_tax:
+				raise InvoiceTaxError("Item-wise tax detail refers to an unknown invoice row")
+			by_tax[tax].append((indices[item], _flt(detail.get("rate")), _flt(detail.get("amount"))))
 
-	items = {row.get("name") for row in doc.get("items") or []}
-	taxes = {row.get("name"): row for row in doc.get("taxes") or []}
-	by_item = {}
-	by_tax = {}
-	for detail in details:
-		item, tax = detail.get("item_row"), detail.get("tax_row")
-		if not item or item not in items or not tax or tax not in taxes:
-			raise InvoiceTaxError("Item-wise tax detail refers to an unknown invoice row")
-		amount = _flt(detail.get("amount"))
-		if amount and taxes[tax].get("charge_type") in ("Actual", "On Item Quantity"):
-			raise InvoiceTaxError("A fixed or per-unit charge cannot be reported as a VAT percentage")
-		rate, total = by_item.get(item, (0.0, 0.0))
-		by_item[item] = (rate + _flt(detail.get("rate")), total + amount)
-		by_tax[tax] = by_tax.get(tax, 0.0) + amount
+	result = [(0.0, 0.0, 0.0) for _ in items]
+	for tax in taxes:
+		account = tax.get("account_head")
+		if not account or not vat_account:
+			raise InvoiceTaxError("Set the VAT Output Account for this company and check the invoice tax accounts")
+		is_vat = account == vat_account
+		if details is None:
+			# Only a draft VAT row can fall back to today's rate.
+			fallback = default_vat_rate if is_vat and not doc.get("docstatus") else None
+			entries = _legacy_details(tax, by_code, fallback)
+		else:
+			entries = by_tax[tax.get("name")]
 
-	# An exempt line may have no detail. A missing or incomplete taxable breakdown is unsafe.
-	for name, tax in taxes.items():
+		row_total = 0
+		for index, rate, amount in entries:
+			row_total += amount
+			vat_rate, vat_amount, other = result[index]
+			if is_vat:
+				if amount and tax.get("charge_type") in ("Actual", "On Item Quantity"):
+					raise InvoiceTaxError("A fixed or per-unit charge cannot be reported as a VAT percentage")
+				result[index] = (vat_rate + rate, vat_amount + amount, other)
+			else:
+				result[index] = (vat_rate, vat_amount, other + amount)
+
 		recorded = tax.get("base_tax_amount_after_discount_amount")
-		if recorded is not None and _rial(by_tax.get(name)) != _rial(recorded):
+		if recorded is not None and _rial(row_total) != _rial(recorded):
 			raise InvoiceTaxError("Item-wise taxes do not match the invoice tax row")
-	return by_item
+	return result
 
 
-def compute_invoice_lines(doc, default_vat_rate=0):
-	by_row = _taxes_by_item_row(doc)
-	rates = item_tax_rates(doc) if by_row is None else None
-	if by_row is None and rates is None and doc.get("docstatus") in (1, 2):
-		# Only a draft may use today's default when legacy tax details are unavailable.
-		raise InvoiceTaxError("Missing or invalid item-wise tax details on the posted invoice")
+def compute_invoice_lines(doc, default_vat_rate=0, *, vat_account=None):
+	taxes = _taxes_by_item(doc, doc.get("ir_vat_output_account") or vat_account, default_vat_rate)
 	lines = []
-	for row in doc.get("items") or []:
+	for row, (vat_rate, amount, other) in zip(doc.get("items") or [], taxes):
 		qty = abs(_flt(row.get("qty")))
 		after_discount = abs(_rial(row.get("base_net_amount")))
 		unit_price = abs(_flt(row.get("base_price_list_rate"))) or abs(_flt(row.get("base_rate")))
@@ -99,13 +125,9 @@ def compute_invoice_lines(doc, default_vat_rate=0):
 			unit_price = after_discount / qty if qty else 0
 		discount = before_discount - after_discount
 
-		if by_row is not None:
-			vat_rate, amount = by_row.get(row.get("name"), (0.0, 0.0))
-			vat_amount = abs(_rial(amount))
-		else:
-			key = row.get("item_code") or row.get("item_name")
-			vat_rate = rates.get(key, 0.0) if rates is not None else _flt(default_vat_rate)
-			vat_amount = _rial(after_discount * vat_rate / 100)
+		vat_amount = abs(_rial(amount))
+		is_return = doc.get("is_return") or _flt(row.get("base_net_amount")) < 0
+		other_charges = -_rial(other) if is_return else _rial(other)
 
 		lines.append(
 			{
@@ -122,26 +144,33 @@ def compute_invoice_lines(doc, default_vat_rate=0):
 				"after_discount": after_discount,
 				"vat_rate": vat_rate,
 				"vat_amount": vat_amount,
-				"total": after_discount + vat_amount,
+				"other_charges": other_charges,
+				"total": after_discount + vat_amount + other_charges,
 			}
 		)
 	recorded_tax = doc.get("base_total_taxes_and_charges")
-	if recorded_tax is not None and (by_row is not None or doc.get("docstatus") in (1, 2)):
-		if sum(line["vat_amount"] for line in lines) != abs(_rial(recorded_tax)):
-			raise InvoiceTaxError("Line VAT does not match the invoice tax total")
+	if recorded_tax is not None and (doc.get("item_wise_tax_details") is not None or doc.get("docstatus")):
+		if sum(line["vat_amount"] + line["other_charges"] for line in lines) != abs(_rial(recorded_tax)):
+			raise InvoiceTaxError("Line taxes and charges do not match the invoice tax total")
+	grand_total = doc.get("base_grand_total")
+	if doc.get("docstatus") and grand_total is not None:
+		if sum(line["total"] for line in lines) != abs(_rial(grand_total)):
+			raise InvoiceTaxError("Invoice lines do not match the posted grand total")
 	return lines
 
 
 def compute_totals(lines):
 	totals = {
 		key: sum(line[key] for line in lines)
-		for key in ("before_discount", "discount", "after_discount", "vat_amount", "total")
+		for key in ("before_discount", "discount", "after_discount", "vat_amount", "other_charges", "total")
 	}
 	return totals
 
 
 def build_payload(invoice, seller, buyer, lines, tax_id, timestamp_ms, invoice_type=1, reference_tax_id=None):
 	"""invoice/seller/buyer are plain dicts; see moadian.api for how they are filled."""
+	if any(line["other_charges"] for line in lines):
+		raise InvoiceTaxError("Moadian export does not support separate non-VAT charges on this invoice")
 	totals = compute_totals(lines)
 	paid = min(_rial(invoice.get("paid_amount")), totals["total"])
 	credit = totals["total"] - paid

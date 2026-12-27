@@ -486,6 +486,60 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertIn("3,300,000", html)
 		self.assertIn(si.ir_tax_id, html)
 
+	def test_invoice_separates_delivery_from_vat(self):
+		from erpnext_iran.moadian.api import get_invoice_lines
+		from erpnext_iran.moadian.payload import compute_totals
+		from erpnext_iran.setup.taxes import create_vat_templates, vat_output_account
+
+		frappe.db.savepoint("delivery_invoice")
+		self.addCleanup(frappe.clear_document_cache, "Company", COMPANY)
+		self.addCleanup(frappe.db.rollback, save_point="delivery_invoice")
+		ensure_item("IR-DELIVERY-ITEM", "کالای آزمایشی حمل")
+		customer = frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "مشتری هزینه حمل", "customer_group": CUSTOMER_GROUP}
+		).insert()
+		template = frappe.db.get_value("Sales Taxes and Charges Template", {"company": COMPANY}, "name")
+		si = frappe.get_doc(
+			{"doctype": "Sales Invoice", "company": COMPANY, "customer": customer.name, "currency": "IRR",
+			 "posting_date": "2026-11-08", "set_posting_time": 1, "due_date": "2026-11-11",
+			 "conversion_rate": 1, "taxes_and_charges": template,
+			 "items": [{"item_code": "IR-DELIVERY-ITEM", "qty": 1, "rate": 1_000_000}]}
+		)  # fmt: skip
+		si.extend("taxes", get_taxes_and_charges("Sales Taxes and Charges Template", template))
+		si.append(
+			"taxes",
+			{
+				"charge_type": "On Net Total",
+				"account_head": get_account(COMPANY, "4204"),
+				"description": "Delivery",
+				"rate": 2,
+			},
+		)
+		si.insert()
+		si.submit()
+		si.reload()
+		self.assertEqual(si.base_total_taxes_and_charges, 120_000)
+		self.assertEqual(si.base_grand_total, 1_120_000)
+		lines = get_invoice_lines(si)
+		self.assertEqual((lines[0]["vat_rate"], lines[0]["vat_amount"]), (10, 100_000))
+		self.assertEqual(lines[0]["other_charges"], 20_000)
+		self.assertEqual(compute_totals(lines)["total"], si.base_grand_total)
+		html = frappe.get_print("Sales Invoice", si.name, print_format="IR Official Invoice")
+		self.assertIn("سایر هزینه‌ها", html)
+		for amount in ("100,000", "20,000", "1,120,000"):
+			self.assertIn(f">{amount}<", html)
+		self.assertNotIn(">120,000<", html)
+		with self.assertRaisesRegex(frappe.ValidationError, "non-VAT"):
+			get_moadian_payload(si.name)
+
+		# A change to the company's default must not reclassify a posted invoice.
+		self.assertEqual(si.ir_vat_output_account, get_account(COMPANY, "210201"))
+		custom = get_account(COMPANY, "210203")
+		create_vat_templates(COMPANY, 8, output_account=custom)
+		self.assertEqual(vat_output_account(COMPANY), custom)
+		si.reload()
+		self.assertEqual(get_invoice_lines(si)[0]["vat_amount"], 100_000)
+
 	def test_vat_return(self):
 		from erpnext_iran.erpnext_iran.report.ir_vat_return import ir_vat_return
 

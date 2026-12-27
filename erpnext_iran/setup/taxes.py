@@ -8,10 +8,26 @@ VAT_OUTPUT_ACCOUNT_NUMBER = "210201"
 VAT_INPUT_ACCOUNT_NUMBER = "110401"
 
 
+def vat_output_account(company):
+	"""The company's override, or the Iranian chart's sales VAT account."""
+	return frappe.get_cached_value("Company", company, "ir_vat_output_account") or get_account(
+		company, VAT_OUTPUT_ACCOUNT_NUMBER
+	)
+
+
+def validate_output_account(company, account):
+	if account and not frappe.db.exists("Account", {"name": account, "company": company, "is_group": 0}):
+		frappe.throw(_("Select a VAT output account belonging to {0}").format(company))
+
+
 def create_vat_templates(company, rate, output_account=None, input_account=None):
 	"""Sales/Purchase VAT templates plus an exempt Item Tax Template for the company."""
 	rate = flt(rate)
-	output_account = output_account or get_account(company, VAT_OUTPUT_ACCOUNT_NUMBER)
+	if output_account:
+		validate_output_account(company, output_account)
+		frappe.db.set_value("Company", company, "ir_vat_output_account", output_account)
+	else:
+		output_account = vat_output_account(company)
 	input_account = input_account or get_account(company, VAT_INPUT_ACCOUNT_NUMBER)
 	if not output_account or not input_account:
 		frappe.throw(_("Select the VAT output and input accounts for {0}").format(company))
