@@ -90,6 +90,7 @@ class TestIranLocalization(FrappeTestCase):
 			("Customer", "ir_national_id"),
 			("Supplier", "ir_economic_code"),
 			("Company", "ir_moadian_memory_id"),
+			("Bank Account", "ir_card_number"),
 			("Item", "ir_stuff_id"),
 			("UOM", "ir_moadian_unit_code"),
 			("Sales Invoice", "ir_tax_id"),
@@ -406,6 +407,53 @@ class TestIranLocalization(FrappeTestCase):
 		account.iban = "ir82 0540 1026 8002 0817 9090 02"
 		account.insert()
 		self.assertEqual(account.iban, VALID_IBAN)
+
+	def test_bank_account_card_validation(self):
+		bank = frappe.get_doc({"doctype": "Bank", "bank_name": "IR Card Test Bank"}).insert()
+		account = frappe.get_doc(
+			{
+				"doctype": "Bank Account",
+				"account_name": "Card test",
+				"bank": bank.name,
+				"bank_account_no": "0012345678",
+			}
+		)
+		# No IBAN is required for card validation. Bank account numbers have separate rules.
+		invalid = "4111111111111112"
+		for value in (invalid, "************1111"):
+			account.ir_card_number = value
+			with self.assertRaisesRegex(frappe.ValidationError, "card number") as error:
+				account.insert()
+			self.assertNotIn(value, str(error.exception))
+		account.ir_card_number = "۴۱۱۱-١١١١-1111-۱۱۱۱"
+		account.insert()
+		account.reload()
+		self.assertEqual(account.bank_account_no, "0012345678")
+		self.assertEqual(account.ir_card_number, "************1111")
+		account.branch_code = "012"
+		account.save()
+
+		# An unchanged mask may be saved, but a different suffix requires a checked number.
+		for value in ("************0002", "4111x111111111111", invalid):
+			account.ir_card_number = value
+			with self.assertRaisesRegex(frappe.ValidationError, "card number"):
+				account.save()
+			account.reload()
+			self.assertEqual(account.ir_card_number, "************1111")
+		account.ir_card_number = "4000 0000 0000 0002"
+		account.save()
+		account.reload()
+		self.assertEqual(account.ir_card_number, "************0002")
+		self.assertFalse(frappe.copy_doc(account, ignore_no_copy=False).ir_card_number)
+		versions = frappe.get_all(
+			"Version", filters={"ref_doctype": "Bank Account", "docname": account.name}, pluck="data"
+		)
+		for version in versions:
+			self.assertNotIn("4000000000000002", version.replace(" ", ""))
+		account.ir_card_number = ""
+		account.save()
+		account.reload()
+		self.assertFalse(account.ir_card_number)
 
 	def test_item_stuff_id(self):
 		item = frappe.get_doc(

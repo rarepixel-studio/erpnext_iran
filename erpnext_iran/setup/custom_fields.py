@@ -72,6 +72,18 @@ def get_custom_fields():
 		"Customer": _party_fields("tax_id"),
 		"Supplier": _party_fields("tax_id"),
 		"Company": company_fields,
+		"Bank Account": [
+			{
+				"fieldname": "ir_card_number",
+				"label": "Iranian Bank Card Number",
+				"fieldtype": "Data",
+				"insert_after": "bank_account_no",
+				"description": "Optional. Enter 16 digits. Only the last 4 digits are saved.",
+				"no_copy": 1,
+				"print_hide": 1,
+				"report_hide": 1,
+			}
+		],
 		"Item": [
 			{
 				"fieldname": "ir_stuff_id",

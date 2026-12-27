@@ -83,9 +83,18 @@ class TestIban(unittest.TestCase):
 
 class TestOtherValidators(unittest.TestCase):
 	def test_card(self):
-		self.assertTrue(validators.is_valid_card_number("4111 1111 1111 1111"))
-		self.assertFalse(validators.is_valid_card_number("4111111111111112"))
-		self.assertFalse(validators.is_valid_card_number("0000000000000000"))
+		for value in ("4111111111111111", "4111 1111 1111 1111", "۴۱۱۱-۱۱۱۱-۱۱۱۱-۱۱۱۱", "٤١١١ ۱۱۱۱ 1111 ١١١١"):
+			with self.subTest(value=value):
+				self.assertTrue(validators.is_valid_card_number(value))
+
+	def test_invalid_card(self):
+		for value in (
+			None, "", "411111111111111", "41111111111111110", "4111111111111112", "0000000000000000",
+			"4111x111111111111", "4111/1111/1111/1111", "411111111111111²", "************1111",
+			"-4111111111111111", "4111111111111111-", "4111--1111-1111-1111",
+		):
+			with self.subTest(value=value):
+				self.assertFalse(validators.is_valid_card_number(value))
 
 	def test_postal_code(self):
 		self.assertTrue(validators.is_valid_postal_code("1193653471"))

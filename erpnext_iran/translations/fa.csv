@@ -57,6 +57,9 @@ Invalid Economic Code,کد اقتصادی نامعتبر
 Moadian Goods/Service ID must be 13 digits,شناسه کالا / خدمت مودیان باید ۱۳ رقم باشد
 IBAN (Sheba) {0} is not valid,شماره شبای {0} معتبر نیست
 Invalid IBAN,شماره شبا نامعتبر
+Iranian Bank Card Number,شماره کارت بانکی ایران
+Optional. Enter 16 digits. Only the last 4 digits are saved.,اختیاری است. شماره کارت 16 رقمی را وارد کنید. فقط 4 رقم آخر ذخیره می‌شود.
+Enter a valid 16-digit bank card number.,شماره کارت بانکی 16 رقمی معتبر وارد کنید.
 "This IBAN belongs to {0}, but the selected bank is {1}",این شماره شبا متعلق به {0} است اما بانک انتخاب‌شده {1} است
 Postal code {0} does not look like a valid Iranian postal code,کد پستی {0} معتبر به نظر نمی‌رسد
 Company {0} already has accounting entries; its chart cannot be replaced,شرکت {0} سند حسابداری دارد و نمی‌توان سرفصل حساب‌های آن را جایگزین کرد

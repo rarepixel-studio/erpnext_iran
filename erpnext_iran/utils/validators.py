@@ -104,10 +104,16 @@ def get_bank_from_iban(iban):
 	return IBAN_BANK_CODES.get(iban[4:7])
 
 
+def normalize_card_number(card):
+	"""Convert Persian and Arabic digits and remove only display separators."""
+	compact = "".join((to_english_digits(card) or "").split())
+	return re.sub(r"(?<=[0-9])-(?=[0-9])", "", compact)
+
+
 def is_valid_card_number(card):
 	"""شماره کارت بانکی - 16 digits, Luhn check."""
-	card = digits_only(card)
-	if len(card) != 16 or len(set(card)) == 1:
+	card = normalize_card_number(card)
+	if not re.fullmatch(r"[0-9]{16}", card) or len(set(card)) == 1:
 		return False
 	total = 0
 	for i, ch in enumerate(card):
