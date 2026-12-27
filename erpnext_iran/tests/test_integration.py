@@ -127,6 +127,8 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual(frappe.db.get_default("country"), "Iran")
 
 	def test_profit_and_loss_by_jalali_month(self):
+		from erpnext.accounts.report.balance_sheet import balance_sheet
+		from erpnext.accounts.report.cash_flow import cash_flow
 		from erpnext.accounts.report.profit_and_loss_statement import profit_and_loss_statement
 
 		from erpnext_iran.overrides import report_periods
@@ -142,24 +144,74 @@ class TestIranLocalization(FrappeTestCase):
 			periodicity="Monthly",
 			presentation_currency="IRR",
 		)
-		columns, data = profit_and_loss_statement.execute(filters)[:2]
+		# Post on both sides of the Mehr/Aban boundary, independent of the demo invoice's date.
+		cash, services = (get_account(COMPANY, n) for n in ("110101", "4102"))
+		for date, amount in (("2026-10-22", 100_000), ("2026-10-23", 200_000)):
+			je = frappe.new_doc("Journal Entry")
+			je.update({"company": COMPANY, "posting_date": date})
+			je.append("accounts", {"account": cash, "debit_in_account_currency": amount})
+			je.append("accounts", {"account": services, "credit_in_account_currency": amount})
+			je.insert().submit()
+
+		columns, data = profit_and_loss_statement.execute(frappe._dict(filters))[:2]
 		period_columns = [c for c in columns if c["fieldname"].startswith("j1405_")]
 		self.assertEqual(len(period_columns), 12)
 		self.assertEqual(period_columns[0]["label"], "فروردین 1405")
 		self.assertEqual(period_columns[7]["label"], "آبان 1405")
 
-		income = next(r for r in data if r.get("account", "").startswith("4 - "))
-		self.assertGreater(income["j1405_08"], 0)  # demo invoice of 3 Aban 1405 falls in Aban
-		self.assertEqual(income.get("j1405_07", 0), 0)
+		income = next(r for r in data if r.get("account") == services)
+		self.assertEqual(income["j1405_07"], 100_000)
+		self.assertEqual(income["j1405_08"], 200_000)
 		self.assertAlmostEqual(sum(income[c["fieldname"]] for c in period_columns), income["total"], places=2)
+
+		for report in (balance_sheet, cash_flow):
+			with self.subTest(report=report.__name__):
+				columns = report.execute(frappe._dict(filters, accumulated_values=1))[0]
+				self.assertEqual(sum(c["fieldname"].startswith("j1405_") for c in columns), 12)
 
 		# switched off: ERPNext's own Gregorian months
 		frappe.db.set_single_value("Iran Localization Settings", "jalali_report_periods", 0)
 		frappe.clear_document_cache("Iran Localization Settings", "Iran Localization Settings")
-		columns = profit_and_loss_statement.execute(filters)[0]
-		self.assertFalse([c for c in columns if c["fieldname"].startswith("j1405_")])
+		for report in (profit_and_loss_statement, balance_sheet, cash_flow):
+			with self.subTest(report=report.__name__, jalali=False):
+				columns = report.execute(frappe._dict(filters, accumulated_values=1))[0]
+				self.assertFalse([c for c in columns if c["fieldname"].startswith("j1405_")])
+				self.assertIn("apr_2026", [c["fieldname"] for c in columns])
 		frappe.db.set_single_value("Iran Localization Settings", "jalali_report_periods", 1)
 		frappe.clear_document_cache("Iran Localization Settings", "Iran Localization Settings")
+
+	def test_jalali_periods_split_at_fiscal_year_end(self):
+		from inspect import signature
+		from unittest.mock import patch
+
+		from erpnext.accounts.report import financial_statements
+
+		from erpnext_iran.overrides import report_periods
+
+		report_periods.apply()
+		if "split_on_fiscal_year" not in signature(report_periods._original).parameters:
+			self.skipTest("This ERPNext release does not split periods at fiscal year end")
+
+		# A December year end divides Dey into two columns. Keep both closing balances.
+		def fiscal_year(date, company=None):
+			year = getdate(date).year
+			return str(year), getdate(f"{year}-01-01"), getdate(f"{year}-12-31")
+
+		args = (None, None, "2026-12-22", "2027-02-19", "Date Range", "Monthly")
+		with (
+			patch.object(financial_statements, "get_fiscal_year", fiscal_year),
+			patch("erpnext.accounts.utils.get_fiscal_year", fiscal_year),
+		):
+			periods = financial_statements.get_period_list(*args, accumulated_values=True, split_on_fiscal_year=True)
+			whole = financial_statements.get_period_list(*args)
+
+		self.assertEqual([p.key for p in whole], ["j1405_10", "j1405_11"])
+		self.assertEqual([p.to_date_fiscal_year for p in periods], ["2026", "2027", "2027"])
+		self.assertEqual([str(p.to_date) for p in periods], ["2026-12-31", "2027-01-20", "2027-02-19"])
+		self.assertEqual(periods[1].from_date, getdate("2027-01-01"))
+		self.assertEqual(len({p.key for p in periods}), 3)
+		self.assertEqual(len({p.label for p in periods}), 3)
+		self.assertEqual(periods[0].label, "دی 1405")
 
 	def test_rial_found_by_persian_name(self):
 		from frappe.desk.search import search_link
