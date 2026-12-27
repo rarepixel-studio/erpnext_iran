@@ -225,6 +225,7 @@ Endorse to Supplier,خرج چک به تأمین‌کننده
 Register Cheque,ثبت چک
 Sayad ID must be 16 digits,شناسه صیادی باید ۱۶ رقم باشد
 Sayad ID {0} is already used by {1},شناسه صیادی {0} قبلاً در {1} ثبت شده است
+Another transaction is updating cheques. Reload and check the Sayad ID.,تراکنش دیگری در حال به‌روزرسانی چک‌ها است. صفحه را دوباره بارگذاری کنید و شناسه صیادی را بررسی کنید.
 Amount must be greater than zero,مبلغ باید بیشتر از صفر باشد
 Due Date cannot be before Issue Date,تاریخ سررسید نمی‌تواند پیش از تاریخ صدور باشد
 Account {0} does not belong to company {1},حساب {0} متعلق به شرکت {1} نیست

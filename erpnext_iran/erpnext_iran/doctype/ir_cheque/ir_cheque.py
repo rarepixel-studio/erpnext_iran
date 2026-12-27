@@ -27,16 +27,13 @@ DEFAULT_ACCOUNTS = {
 
 
 class IRCheque(Document):
+	def before_insert(self):
+		# Check competing inserts before Frappe locks the naming series.
+		self.validate_sayad_id()
+
 	def validate(self):
-		self.sayad_id = normalize_sayad_id(self.sayad_id)
-		if not is_valid_sayad_id(self.sayad_id):
-			frappe.throw(_("Sayad ID must be 16 digits"))
-		duplicate = frappe.db.get_value(
-			"IR Cheque",
-			{"sayad_id": self.sayad_id, "cheque_type": self.cheque_type, "docstatus": ["<", 2], "name": ["!=", self.name]},
-		)
-		if duplicate:
-			frappe.throw(_("Sayad ID {0} is already used by {1}").format(self.sayad_id, duplicate))
+		if not self.is_new():
+			self.validate_sayad_id()
 		if flt(self.amount) <= 0:
 			frappe.throw(_("Amount must be greater than zero"))
 		if self.issue_date and getdate(self.issue_date) > getdate(self.due_date):
@@ -49,6 +46,26 @@ class IRCheque(Document):
 		self.validate_cheque_book()
 		if self.docstatus == 0:
 			self.status = "Draft"
+
+	def validate_sayad_id(self):
+		self.sayad_id = normalize_sayad_id(self.sayad_id)
+		if not is_valid_sayad_id(self.sayad_id):
+			frappe.throw(_("Sayad ID must be 16 digits"))
+		if not self.company:
+			return  # Mandatory field validation handles a missing company.
+		filters = {"company": self.company, "sayad_id": self.sayad_id, "docstatus": ["<", 2]}
+		if not self.is_new():
+			filters["name"] = ["!=", self.name]
+
+		# There may be no matching cheque to lock yet. Serialize reservations on
+		# the company row, then read the latest committed cheques after waiting.
+		try:
+			frappe.db.get_value("Company", self.company, "name", for_update=True)
+			duplicate = frappe.db.get_value("IR Cheque", filters, order_by=None, for_update=True)
+		except frappe.QueryDeadlockError:
+			frappe.throw(_("Another transaction is updating cheques. Reload and check the Sayad ID."))
+		if duplicate:
+			frappe.throw(_("Sayad ID {0} is already used by {1}").format(self.sayad_id, duplicate))
 
 	def set_default_accounts(self):
 		for (cheque_type, fieldname), number in DEFAULT_ACCOUNTS.items():

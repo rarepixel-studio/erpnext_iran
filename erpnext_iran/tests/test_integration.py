@@ -755,6 +755,46 @@ class TestIranLocalization(FrappeTestCase):
 		api.download_pdf("ledger", frappe.as_json(filters))
 		self.assertTrue(frappe.local.response.filecontent.startswith(b"%PDF"))
 
+	def test_sayad_id_per_company(self):
+		other = frappe.get_doc(
+			{
+				"doctype": "Company",
+				"company_name": "IR Cheque Test Company",
+				"abbr": "IRCT",
+				"country": iran_country(),
+				"default_currency": "IRR",
+			}
+		).insert()
+		customer = frappe.get_doc(
+			{"doctype": "Customer", "customer_name": "IR Cheque Customer", "customer_group": CUSTOMER_GROUP}
+		).insert()
+
+		def draft(company, sayad_id):
+			return frappe.get_doc(
+				{
+					"doctype": "IR Cheque",
+					"cheque_type": "Received",
+					"company": company,
+					"party_type": "Customer",
+					"party": customer.name,
+					"sayad_id": sayad_id,
+					"amount": 1_000,
+					"due_date": "2026-12-15",
+				}
+			).insert()
+
+		first = draft(COMPANY, "0000111122223333")
+		first.save()
+		other_draft = draft(other.name, "۰۰۰۰-۱۱۱۱-۲۲۲۲-۳۳۳۳")
+		self.assertEqual(other_draft.sayad_id, first.sayad_id)
+		for doc in (first, other_draft):
+			with self.subTest(company=doc.company), self.assertRaisesRegex(frappe.ValidationError, doc.name):
+				draft(doc.company, "٠٠٠٠ ١١١١ ٢٢٢٢ ٣٣٣٣")
+		changed = draft(COMPANY, "0000111122223334")
+		changed.sayad_id = first.sayad_id
+		with self.assertRaisesRegex(frappe.ValidationError, first.name):
+			changed.save()
+
 	def test_cheques(self):
 		from erpnext.accounts.utils import get_balance_on
 
@@ -845,6 +885,8 @@ class TestIranLocalization(FrappeTestCase):
 
 		# same Sayad ID twice, or a malformed one
 		self.assertRaises(frappe.ValidationError, cheque, "Received", "1111222233334444", 1_000)
+		with self.assertRaisesRegex(frappe.ValidationError, received.name):
+			cheque("Issued", "1111-2222-3333-4444", 1_000)
 		self.assertRaises(frappe.ValidationError, cheque, "Received", "12345", 1_000)
 
 		# endorsed to the supplier, then handed back bounced
@@ -853,6 +895,8 @@ class TestIranLocalization(FrappeTestCase):
 		endorsed.submit()
 		self.assertRaises(frappe.ValidationError, make_movement, endorsed.name, "endorse")  # no supplier
 		make_movement(endorsed.name, "endorse", "2026-11-01", endorsee=supplier.name)
+		with self.assertRaisesRegex(frappe.ValidationError, endorsed.name):
+			cheque("Issued", endorsed.sayad_id, 2_000_000)
 		self.assertEqual(changes(before), {"customer": -2_000_000, "supplier": 2_000_000})
 		make_movement(endorsed.name, "bounce", "2026-12-20")
 		self.assertEqual(changes(before), {})  # the customer owes again, so do we
@@ -868,6 +912,8 @@ class TestIranLocalization(FrappeTestCase):
 		before = balances()
 		issued = cheque("Issued", "9999000011112222", 3_000_000, cheque_book=book.name, serial="1001")
 		self.assertEqual((issued.bank_account, issued.notes_account), (bank, notes_payable))
+		with self.assertRaisesRegex(frappe.ValidationError, issued.name):
+			cheque("Received", "۹۹۹۹۰۰۰۰۱۱۱۱۲۲۲۲", 1_000)
 		# Drafts reserve a leaf too, regardless of leading zeros or digit script.
 		with self.assertRaisesRegex(frappe.ValidationError, issued.name):
 			cheque("Issued", "9999000011113333", 1_000, cheque_book=book.name, serial="01001")
@@ -899,6 +945,9 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual({frappe.db.get_value("Journal Entry", je, "docstatus") for je in entries}, {2})
 		self.assertEqual(frappe.db.get_value("IR Cheque", issued.name, "status"), "Cancelled")
 		self.assertEqual(frappe.db.get_value("IR Cheque Book", book.name, "used_leaves"), 0)
+		reused = cheque("Received", issued.sayad_id, 1_000)
+		with self.assertRaisesRegex(frappe.ValidationError, reused.name):
+			cheque("Issued", issued.sayad_id, 1_000)
 
 		# A cancelled cheque frees its leaf. Keep the printed serial on the replacement.
 		replacement = cheque("Issued", "9999000011115555", 1_000, cheque_book=book.name, serial="۰۰۱۰۰۱")
