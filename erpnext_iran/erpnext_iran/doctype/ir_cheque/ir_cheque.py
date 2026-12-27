@@ -78,13 +78,29 @@ class IRCheque(Document):
 			if account and frappe.db.get_value("Account", account, "company") != self.company:
 				frappe.throw(_("Account {0} does not belong to company {1}").format(account, self.company))
 
-	def validate_cheque_book(self):
-		if self.cheque_type != ISSUED or not self.cheque_book:
-			return
-		# Lock the book even when no leaf has been reserved yet. Read current rows
-		# after acquiring the lock, including serials saved before this validation.
+	def _check_book_account(self):
+		"""Keep the book and its bank account consistent until the transaction finishes."""
 		try:
 			book = frappe.get_doc("IR Cheque Book", self.cheque_book, for_update=True)
+		except frappe.QueryDeadlockError:
+			frappe.throw(_("Another transaction is updating this cheque book. Reload it and check the serial."))
+		if book.company != self.company:
+			frappe.throw(_("Cheque Book {0} belongs to another company").format(self.cheque_book))
+		if self.bank_account and self.bank_account != book.bank_account:
+			frappe.throw(_("Cheque Book {0} requires bank account {1}").format(book.name, book.bank_account))
+		self.bank_account = book.bank_account
+		return book
+
+	def validate_cheque_book(self):
+		if not self.cheque_book:
+			return
+		if self.cheque_type != ISSUED:
+			frappe.throw(_("Only issued cheques can use a cheque book"))
+		book = self._check_book_account()
+		if book.disabled:
+			frappe.throw(_("Cheque Book {0} is disabled").format(book.name))
+		# Read current reservations after locking the book, even for its first leaf.
+		try:
 			reserved = frappe.db.get_values(
 				"IR Cheque",
 				{"cheque_book": book.name, "docstatus": ["<", 2], "name": ["!=", self.name]},
@@ -94,8 +110,6 @@ class IRCheque(Document):
 			)
 		except frappe.QueryDeadlockError:
 			frappe.throw(_("Another transaction is updating this cheque book. Reload it and check the serial."))
-		if book.company != self.company:
-			frappe.throw(_("Cheque Book {0} belongs to another company").format(self.cheque_book))
 		if not serial_in_book(self.serial, book.first_serial, book.leaves):
 			frappe.throw(
 				_("Serial {0} is not a leaf of cheque book {1} ({2} to {3})").format(
@@ -108,7 +122,11 @@ class IRCheque(Document):
 				frappe.throw(_("Leaf {0} of this cheque book is already used by {1}").format(self.serial, name))
 		self.series = self.series or book.series
 		self.bank = self.bank or book.bank
-		self.bank_account = self.bank_account or book.bank_account
+
+	def before_update_after_submit(self):
+		# The bank field is editable after submission for deposits of received cheques.
+		if self.cheque_type == ISSUED and self.cheque_book and self.has_value_changed("bank_account"):
+			self._check_book_account()
 
 	def before_submit(self):
 		for fieldname in ("notes_account",) + (("in_collection_account",) if self.cheque_type == RECEIVED else ()):
@@ -147,6 +165,10 @@ class IRCheque(Document):
 			frappe.throw(_("Cannot {0}: the cheque is {1}").format(_(ACTION_LABELS.get(action, action)), _(current or "Draft")))
 		to_status, lines = step
 
+		# Check the account before creating a journal entry. Disabling a book
+		# prevents new issues but does not invalidate outstanding cheques.
+		if action == "clear" and self.cheque_type == ISSUED and self.cheque_book:
+			self._check_book_account()
 		if action == "endorse":
 			if not endorsee:
 				frappe.throw(_("Select the supplier the cheque is endorsed to"))
@@ -237,7 +259,7 @@ def make_movement(name, action, posting_date=None, bank_account=None, endorsee=N
 	cheque.check_permission("submit")
 	if cheque.docstatus != 1:
 		frappe.throw(_("Submit the cheque first"))
-	if bank_account:
+	if bank_account and action in ("deposit", "clear"):
 		cheque.bank_account = bank_account
 	je = cheque.apply(action, posting_date or nowdate(), endorsee)
 	return {"status": cheque.status, "journal_entry": je.name}

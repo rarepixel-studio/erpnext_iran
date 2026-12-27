@@ -230,6 +230,11 @@ Amount must be greater than zero,مبلغ باید بیشتر از صفر باش
 Due Date cannot be before Issue Date,تاریخ سررسید نمی‌تواند پیش از تاریخ صدور باشد
 Account {0} does not belong to company {1},حساب {0} متعلق به شرکت {1} نیست
 Cheque Book {0} belongs to another company,دسته‌چک {0} متعلق به شرکت دیگری است
+Cheque Book {0} requires bank account {1},برای دسته‌چک {0} باید از حساب بانکی {1} استفاده کنید
+The saved account differs from the cheque book. Check the account shown before clearing.,حساب ثبت‌شده با حساب دسته‌چک متفاوت است. پیش از وصول حساب نمایش‌داده‌شده را بررسی کنید.
+Cheque Book {0} is disabled,دسته‌چک {0} غیرفعال است
+Only issued cheques can use a cheque book,فقط برای چک پرداختی می‌توانید دسته‌چک انتخاب کنید
+Cannot change the company or bank account while cheque {0} uses this book,تا زمانی که چک {0} به این دسته‌چک متصل است تغییر شرکت یا حساب بانکی امکان‌پذیر نیست
 Serial {0} is not a leaf of cheque book {1} ({2} to {3}),سریال {0} از برگ‌های دسته‌چک {1} ({2} تا {3}) نیست
 Leaf {0} of this cheque book is already used by {1},برگ {0} این دسته‌چک قبلاً در {1} استفاده شده است
 Another transaction is updating this cheque book. Reload it and check the serial.,تراکنش دیگری در حال به‌روزرسانی این دسته‌چک است. صفحه را دوباره بارگذاری کنید و سریال برگ را بررسی کنید.

@@ -795,6 +795,134 @@ class TestIranLocalization(FrappeTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, first.name):
 			changed.save()
 
+	def make_cheque_supplier(self, name):
+		if not frappe.db.exists("Supplier Group", "IR Test Suppliers"):
+			frappe.get_doc(
+				{"doctype": "Supplier Group", "supplier_group_name": "IR Test Suppliers",
+				 "parent_supplier_group": "All Supplier Groups"}
+			).insert()  # fmt: skip
+		return frappe.get_doc(
+			{"doctype": "Supplier", "supplier_name": name, "supplier_group": "IR Test Suppliers"}
+		).insert()
+
+	def cheque_book_fixture(self, first_serial):
+		supplier = self.make_cheque_supplier(f"IR Test Supplier {first_serial}")
+		book = frappe.get_doc(
+			{
+				"doctype": "IR Cheque Book",
+				"company": COMPANY,
+				"bank_account": get_account(COMPANY, "110103"),
+				"first_serial": first_serial,
+				"leaves": 25,
+			}
+		).insert()
+
+		def draft(serial, **extra):
+			return frappe.get_doc(
+				{
+					"doctype": "IR Cheque",
+					"cheque_type": "Issued",
+					"company": COMPANY,
+					"party_type": "Supplier",
+					"party": supplier.name,
+					"cheque_book": book.name,
+					"serial": str(serial),
+					"sayad_id": f"{serial:016d}",
+					"amount": 1_000_000,
+					"issue_date": "2026-11-01",
+					"due_date": "2026-12-15",
+					**extra,
+				}
+			).insert()
+
+		return book, draft
+
+	def test_cheque_book_bank_account(self):
+		from erpnext_iran.erpnext_iran.doctype.ir_cheque.ir_cheque import make_movement
+
+		book, draft = self.cheque_book_fixture(2000)
+		bank = book.bank_account
+		other = frappe.get_doc(
+			{
+				"doctype": "Account",
+				"company": COMPANY,
+				"account_name": "Second Test Bank",
+				"parent_account": frappe.db.get_value("Account", bank, "parent_account"),
+				"account_type": "Bank",
+			}
+		).insert().name
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			draft(2000, bank_account=other)
+		issued = draft(2001)
+		self.assertEqual(issued.bank_account, bank)
+		issued.submit()
+		issued.reload()
+		issued.bank_account = other
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			issued.save()
+		book.reload()
+		book.bank_account = other
+		with self.assertRaisesRegex(frappe.ValidationError, issued.name):
+			book.save()
+
+		# Reject the override before creating a Journal Entry, even via the API.
+		entries = frappe.db.count("Journal Entry", {"company": COMPANY})
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			make_movement(issued.name, "clear", "2026-12-15", bank_account=other)
+		issued.reload()
+		self.assertEqual((issued.bank_account, issued.status, len(issued.movements)), (bank, "Issued", 1))
+		# A mismatched bank saved by an older release must not be used implicitly either.
+		frappe.db.set_value("IR Cheque", issued.name, "bank_account", other)
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			make_movement(issued.name, "clear", "2026-12-15")
+		self.assertEqual(frappe.db.count("Journal Entry", {"company": COMPANY}), entries)
+		result = make_movement(issued.name, "clear", "2026-12-15", bank_account=bank)
+		credits = frappe.get_all(
+			"GL Entry",
+			filters={"voucher_no": result["journal_entry"], "credit": [">", 0], "is_cancelled": 0},
+			fields=["account", "credit"],
+		)
+		self.assertEqual([(row.account, row.credit) for row in credits], [(bank, 1_000_000)])
+		self.assertEqual(frappe.db.get_value("IR Cheque", issued.name, "bank_account"), bank)
+		# Bouncing reverses the liability without drawing on either bank.
+		bounced = draft(2002)
+		bounced.submit()
+		make_movement(bounced.name, "bounce", "2026-12-15", bank_account=other)
+		bounced.reload()
+		self.assertEqual((bounced.status, bounced.bank_account), ("Bounced", bank))
+
+	def test_disabled_cheque_book(self):
+		from erpnext_iran.erpnext_iran.doctype.ir_cheque.ir_cheque import make_movement
+
+		book, draft = self.cheque_book_fixture(3000)
+		pending, issued, bounced = draft(3000), draft(3001), draft(3002)
+		issued.submit()
+		bounced.submit()
+		book.reload()
+		book.disabled = 1
+		book.save()
+		entries = frappe.db.count("Journal Entry", {"company": COMPANY})
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			draft(3003)
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			pending.save()
+		pending.reload()
+		with self.assertRaisesRegex(frappe.ValidationError, book.name):
+			pending.submit()
+		self.assertEqual(frappe.db.get_value("IR Cheque", pending.name, "docstatus"), 0)
+		self.assertEqual(frappe.db.count("Journal Entry", {"company": COMPANY}), entries)
+		self.assertEqual(make_movement(issued.name, "clear", "2026-12-15")["status"], "Cleared")
+		self.assertEqual(make_movement(bounced.name, "bounce", "2026-12-15")["status"], "Bounced")
+		issued.reload()
+		issued.cancel()
+		self.assertEqual(frappe.db.get_value("IR Cheque Book", book.name, "used_leaves"), 1)
+		book.reload()
+		book.disabled = 0
+		book.save()
+		pending.reload()
+		pending.submit()
+		self.assertEqual(pending.status, "Issued")
+
 	def test_cheques(self):
 		from erpnext.accounts.utils import get_balance_on
 
@@ -807,14 +935,7 @@ class TestIranLocalization(FrappeTestCase):
 		customer = frappe.get_doc(
 			{"doctype": "Customer", "customer_name": "مشتری چک", "customer_group": CUSTOMER_GROUP}
 		).insert()
-		if not frappe.db.exists("Supplier Group", "IR Test Suppliers"):
-			frappe.get_doc(
-				{"doctype": "Supplier Group", "supplier_group_name": "IR Test Suppliers",
-				 "parent_supplier_group": "All Supplier Groups"}
-			).insert()  # fmt: skip
-		supplier = frappe.get_doc(
-			{"doctype": "Supplier", "supplier_name": "تامین کننده چک", "supplier_group": "IR Test Suppliers"}
-		).insert()
+		supplier = self.make_cheque_supplier("تامین کننده چک")
 
 		def balances():
 			return {
@@ -909,6 +1030,8 @@ class TestIranLocalization(FrappeTestCase):
 		).insert()  # fmt: skip
 		self.assertRaises(frappe.ValidationError, cheque, "Issued", "9999000011112222", 1_000,
 						  cheque_book=book.name, serial="1025")  # fmt: skip
+		with self.assertRaises(frappe.ValidationError):
+			cheque("Received", "9999000011112222", 1_000, cheque_book=book.name, serial="1001")
 		before = balances()
 		issued = cheque("Issued", "9999000011112222", 3_000_000, cheque_book=book.name, serial="1001")
 		self.assertEqual((issued.bank_account, issued.notes_account), (bank, notes_payable))

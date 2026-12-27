@@ -14,9 +14,15 @@ frappe.ui.form.on("IR Cheque", {
 			filters: { company: frm.doc.company, is_group: 0, account_type: "Bank" },
 		}));
 		frm.set_query("cheque_book", () => ({ filters: { company: frm.doc.company, disabled: 0 } }));
+		frm.add_fetch("cheque_book", "bank_account", "bank_account");
+	},
+
+	cheque_book(frm) {
+		frm.toggle_enable("bank_account", !frm.doc.cheque_book);
 	},
 
 	cheque_type(frm) {
+		if (frm.doc.cheque_type !== "Issued") frm.set_value("cheque_book", "");
 		frm.set_value("party_type", frm.doc.cheque_type === "Issued" ? "Supplier" : "Customer");
 		["notes_account", "in_collection_account"].forEach((f) => frm.set_value(f, ""));
 	},
@@ -26,6 +32,7 @@ frappe.ui.form.on("IR Cheque", {
 	},
 
 	async refresh(frm) {
+		frm.toggle_enable("bank_account", !frm.doc.cheque_book);
 		frm.set_intro("");
 		if (frm.doc.docstatus === 0 && !frm.is_new()) {
 			frm.set_intro(__("Submitting registers the cheque and books it into the notes account."));
@@ -41,19 +48,33 @@ frappe.ui.form.on("IR Cheque", {
 	},
 });
 
-function ir_cheque_movement(frm, action) {
+async function ir_cheque_movement(frm, action) {
 	const spec = IR_CHEQUE_ACTIONS[action];
 	const fields = [
 		{ fieldname: "posting_date", label: __("Posting Date"), fieldtype: "Date", reqd: 1, default: frappe.datetime.get_today() },
 	];
 	if (spec.bank) {
+		const from_book = frm.doc.cheque_type === "Issued" && !!frm.doc.cheque_book;
+		let account = frm.doc.bank_account;
+		if (from_book) {
+			// A cheque issued before the account check may carry a different bank.
+			const { message } = await frappe.db.get_value(
+				"IR Cheque Book", { name: frm.doc.cheque_book }, "bank_account"
+			);
+			account = message?.bank_account;
+			if (!account) frappe.throw(__("Set {0}", [__("Bank Account")]));
+		}
 		fields.push({
 			fieldname: "bank_account",
 			label: __("Bank Account"),
 			fieldtype: "Link",
 			options: "Account",
 			reqd: 1,
-			default: frm.doc.bank_account,
+			read_only: from_book,
+			default: account,
+			description: from_book && account !== frm.doc.bank_account
+				? __("The saved account differs from the cheque book. Check the account shown before clearing.")
+				: "",
 			get_query: () => ({ filters: { company: frm.doc.company, is_group: 0, account_type: "Bank" } }),
 		});
 	}
