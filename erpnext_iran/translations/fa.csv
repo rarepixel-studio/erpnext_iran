@@ -298,6 +298,9 @@ Waiting until Moadian accepts the invoice with tax ID {0},در انتظار پذ
 Nothing to send to Moadian for this invoice,برای این صورتحساب چیزی برای ارسال به سامانه مودیان نیست
 Send Cancellation to Moadian,ارسال ابطال به سامانه مودیان
 IR Payroll Year,پارامترهای حقوق سال
+Create IR Payroll Year {0} before submitting or exporting Iranian payroll.,پیش از ثبت نهایی یا گرفتن خروجی حقوق و دستمزد ایران، سند پارامترهای حقوق سال {0} را ایجاد کنید.
+"Set a positive minimum wage, insurance ceiling and insurance rates, and add tax brackets in IR Payroll Year {0}.",در سند پارامترهای حقوق سال {0} برای حداقل مزد، سقف بیمه و نرخ‌های بیمه مقادیر مثبت وارد کنید و پله‌های مالیات را اضافه کنید.
+Recalculate Salary Slip {0} with IR Payroll Year {1} before exporting.,پیش از گرفتن خروجی، فیش حقوقی {0} را با پارامترهای حقوق سال {1} دوباره محاسبه کنید.
 IR Salary Tax Bracket,پله مالیات حقوق
 IR Insurance List,لیست بیمه
 IR Salary Tax List,لیست مالیات حقوق

@@ -121,7 +121,7 @@ def build(filters):
 	year, month = int(filters.jalali_year), int(filters.month)
 	from_date, to_date = period_range(year, str(month))
 	list_no = str(filters.get("list_no") or "1").zfill(2)
-	rate = cint(frappe.db.get_value("IR Payroll Year", str(year), "employer_insurance_rate")) or 23
+	rate = cint(frappe.get_cached_value("IR Payroll Year", str(year), "employer_insurance_rate"))
 	parts = _component_amounts([s.name for s in slips])
 	employees = {e.name: e for e in frappe.get_all("Employee", filters={"name": ["in", [s.employee for s in slips]]},
 												   fields=list(EMPLOYEE_FIELDS))}  # fmt: skip

@@ -7,20 +7,51 @@ salary tax deductions, which need a ceiling and progressive brackets no formula 
 """
 
 import frappe
+from frappe import _
 from frappe.utils import cint, date_diff, flt, getdate
 
 from erpnext_iran.payroll.core import insurance, rial, salary_tax, taxable_income, years_of_service
 from erpnext_iran.utils.jalali import to_jalali
 
 
-def payroll_year(date):
+def payroll_year(date, *, required=False):
+	"""Drafts may await a new year's settings. Never calculate with a partial year."""
 	name = str(to_jalali(getdate(date))[0])
-	return frappe.get_cached_doc("IR Payroll Year", name) if frappe.db.exists("IR Payroll Year", name) else None
+	if not frappe.db.exists("IR Payroll Year", name):
+		if required:
+			frappe.throw(_("Create IR Payroll Year {0} before submitting or exporting Iranian payroll.").format(name))
+		return None
+
+	year = frappe.get_cached_doc("IR Payroll Year", name)
+	required_amounts = (
+		"daily_minimum_wage",
+		"insurance_ceiling_days",
+		"employee_insurance_rate",
+		"employer_insurance_rate",
+	)
+	if not year.tax_brackets or any(flt(year.get(field)) <= 0 for field in required_amounts):
+		if required:
+			frappe.throw(
+				_(
+					"Set a positive minimum wage, insurance ceiling and insurance rates, "
+					"and add tax brackets in IR Payroll Year {0}."
+				).format(name)
+			)
+		return None
+	return year
 
 
 def before_validate(doc, method=None):
 	year = payroll_year(doc.start_date)
 	if not year:
+		# A draft can be moved to another year or copied from a previous slip.
+		doc.ir_payroll_year = None
+		for field in (
+			"ir_housing", "ir_food", "ir_marital_allowance", "ir_child_allowance", "ir_seniority_monthly",
+			"ir_overtime_premium", "ir_insurable_wage", "ir_employee_insurance", "ir_employer_insurance",
+			"ir_taxable_income", "ir_salary_tax",
+		):  # fmt: skip
+			doc.set(field, 0)
 		return
 	employee = frappe.get_cached_doc("Employee", doc.employee)
 	doc.ir_payroll_year = year.name
@@ -44,11 +75,27 @@ def component_settings():
 	}
 
 
+def uses_iran_payroll(doc, settings):
+	def has_iran_component(source):
+		for row in source.earnings + source.deductions:
+			component = settings.get(row.salary_component)
+			if component and (component.ir_payroll_role or component.ir_insurable or component.ir_taxable):
+				return True
+		return False
+
+	if has_iran_component(doc):
+		return True
+	# HRMS can drop zero-amount components from the slip.
+	if doc.salary_structure:
+		return has_iran_component(frappe.get_cached_doc("Salary Structure", doc.salary_structure))
+	return False
+
+
 def validate(doc, method=None):
-	year = payroll_year(doc.start_date)
+	settings = component_settings()
+	year = payroll_year(doc.start_date, required=doc.docstatus == 1 and uses_iran_payroll(doc, settings))
 	if not year:
 		return
-	settings = component_settings()
 
 	def total(flag):
 		return sum(flt(row.amount) for row in doc.earnings if settings.get(row.salary_component, {}).get(flag))

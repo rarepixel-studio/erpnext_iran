@@ -4,6 +4,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 
+from erpnext_iran.payroll.salary_slip import payroll_year
 from erpnext_iran.utils.jalali_periods import period_range
 
 
@@ -18,12 +19,19 @@ def get_slips(filters):
 	slips = frappe.get_all(
 		"Salary Slip",
 		filters={"company": filters.company, "docstatus": docstatus, "start_date": ["between", [from_date, to_date]]},
-		fields=["name", "employee", "employee_name", "payment_days", "gross_pay", "ir_insurable_wage",
+		fields=["name", "employee", "employee_name", "payment_days", "gross_pay", "ir_payroll_year", "ir_insurable_wage",
 				"ir_employee_insurance", "ir_employer_insurance", "ir_taxable_income", "ir_salary_tax"],  # fmt: skip
 		order_by="employee_name",
 	)
 	if not slips:
 		return []
+	year = payroll_year(from_date, required=True)
+	for slip in slips:
+		if slip.ir_payroll_year != year.name:
+			frappe.throw(
+				_("Recalculate Salary Slip {0} with IR Payroll Year {1} before exporting.").format(slip.name, year.name)
+			)
+
 	employees = {
 		e.name: e
 		for e in frappe.get_all(

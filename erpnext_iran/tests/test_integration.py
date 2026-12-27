@@ -1081,17 +1081,27 @@ class TestIranLocalization(FrappeTestCase):
 			sender.process_queue()  # checks
 		self.assertEqual(status(late).ir_moadian_status, "Cancelled")
 
-	def test_payroll(self):
+	def _make_payroll_assignment(self, *, plain=False):
 		if "hrms" not in frappe.get_installed_apps():
 			self.skipTest("Frappe HR (hrms) is not installed")
-		from erpnext_iran.erpnext_iran.report.ir_insurance_list import ir_insurance_list
-		from erpnext_iran.erpnext_iran.report.ir_salary_tax_list import ir_salary_tax_list
-		from erpnext_iran.payroll import dsk, lists
 		from erpnext_iran.payroll.setup import setup_iran_payroll
-		from erpnext_iran.utils.iran_system import encode
 
+		frappe.db.savepoint("payroll")
+		self.addCleanup(frappe.db.rollback, save_point="payroll")
 		structure = setup_iran_payroll(COMPANY)
 		self.assertEqual(setup_iran_payroll(COMPANY), structure)  # running it again changes nothing
+		if plain:
+			frappe.get_doc(
+				{"doctype": "Salary Component", "salary_component": "Plain Wage",
+				 "salary_component_abbr": "PW", "type": "Earning"}
+			).insert()  # fmt: skip
+			ordinary = frappe.get_doc(
+				{"doctype": "Salary Structure", "name": "Plain Salary", "company": COMPANY, "currency": "IRR",
+				 "payroll_frequency": "Monthly", "is_active": "Yes", "earnings": [
+					 {"salary_component": "Plain Wage", "abbr": "PW", "amount": 950_000, "depends_on_payment_days": 0}]}
+			).insert()  # fmt: skip
+			ordinary.submit()
+			structure = ordinary.name
 		employee = frappe.get_doc(
 			{"doctype": "Employee", "first_name": "علی", "last_name": "رضایی", "gender": "Male",
 			 "date_of_birth": "1990-01-01", "date_of_joining": "2023-05-01", "company": COMPANY,
@@ -1104,6 +1114,96 @@ class TestIranLocalization(FrappeTestCase):
 			 "company": COMPANY, "from_date": "2026-03-21", "base": 10_000_000, "currency": "IRR"}
 		).insert()  # fmt: skip
 		assignment.submit()
+		return employee, assignment, structure
+
+	def _unconfigured_payroll_year(self):
+		year = 1406
+		while frappe.db.exists("IR Payroll Year", str(year)):
+			year += 1
+		setup_company(COMPANY, create_taxes=0, jalali_year=year, create_holiday_list=1)
+		return year
+
+	def test_payroll_scope(self):
+		from erpnext_iran.utils.jalali_periods import period_range
+
+		employee, _, _ = self._make_payroll_assignment(plain=True)
+		year = self._unconfigured_payroll_year()
+
+		def make_slip(month):
+			start, end = period_range(year, month)
+			return frappe.get_doc(
+				{"doctype": "Salary Slip", "employee": employee.name, "posting_date": end,
+				 "start_date": start, "end_date": end, "payroll_frequency": "Monthly"}
+			).insert()  # fmt: skip
+
+		slip = make_slip("1")
+		slip.submit()
+		self.assertEqual(slip.net_pay, 950_000)
+		# A custom component can opt in without using the standard structure or a payroll role.
+		frappe.db.set_value("Salary Component", "Plain Wage", "ir_taxable", 1)
+		with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+			make_slip("2").submit()
+
+	def test_payroll_requires_annual_settings(self):
+		from erpnext_iran.payroll import dsk, lists
+		from erpnext_iran.utils.jalali_periods import period_range
+
+		employee, _, _ = self._make_payroll_assignment()
+		year = self._unconfigured_payroll_year()
+		start, end = period_range(year, "1")
+		slip = frappe.get_doc(
+			{"doctype": "Salary Slip", "employee": employee.name, "posting_date": end, "start_date": start,
+			 "end_date": end, "payroll_frequency": "Monthly", "ir_overtime_hours": 10, "ir_payroll_year": "1405"}
+		).insert()  # fmt: skip
+		self.assertFalse(slip.ir_payroll_year)
+		with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+			slip.submit()
+		slip.reload()
+		self.assertEqual(slip.docstatus, 0)
+		filters = {"company": COMPANY, "jalali_year": year, "month": "1"}
+		with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+			lists.get_slips({**filters, "include_drafts": 1})
+
+		# Synthetic parameters. An empty tax table is different from an explicit zero rate.
+		rules = frappe.get_doc(
+			{"doctype": "IR Payroll Year", "jalali_year": year, "daily_minimum_wage": 1_000_000,
+			 "food_allowance": 2_000_000, "employee_insurance_rate": 5, "employer_insurance_rate": 20,
+			 "insurance_ceiling_days": 8}
+		).insert()  # fmt: skip
+		with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+			slip.submit()
+		rules.append("tax_brackets", {"from_amount": 0, "rate": 0})
+		rules.employer_insurance_rate = 0
+		rules.save()
+		slip.reload()
+		with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+			slip.submit()
+		rules.employer_insurance_rate = 20
+		rules.save()
+		slip.reload()
+		slip.submit()
+		self.assertEqual(slip.ir_payroll_year, str(year))
+		self.assertEqual(slip.ir_employee_insurance, 31 * 8_000_000 * 0.05)
+		self.assertEqual(slip.ir_salary_tax, 0)
+		self.assertEqual(next(r.amount for r in slip.earnings if r.abbr == "IR_F"), 2_000_000)
+		frappe.db.set_value("Company", COMPANY, "ir_ss_workshop_code", "1234567890")
+		kar, _ = dsk.build(filters)
+		self.assertEqual(int(read_dbf(kar)[0]["DSK_RATE"]), 20)
+
+		# Creating settings later cannot repair previously submitted slips.
+		for link in (None, "1405"):
+			frappe.db.set_value("Salary Slip", slip.name, "ir_payroll_year", link)
+			for report in (lists.get_slips, dsk.build):
+				with self.assertRaisesRegex(frappe.ValidationError, str(year)):
+					report(filters)
+
+	def test_payroll(self):
+		from erpnext_iran.erpnext_iran.report.ir_insurance_list import ir_insurance_list
+		from erpnext_iran.erpnext_iran.report.ir_salary_tax_list import ir_salary_tax_list
+		from erpnext_iran.payroll import dsk, lists
+		from erpnext_iran.utils.iran_system import encode
+
+		employee, assignment, structure = self._make_payroll_assignment()
 
 		# Aban 1405: 30 days, 10 hours of overtime
 		slip = frappe.get_doc(
@@ -1127,7 +1227,8 @@ class TestIranLocalization(FrappeTestCase):
 		self.assertEqual(slip.ir_insurable_wage, insurable)
 		self.assertEqual(amounts["IR_SS"], round(insurable * 0.07))
 		self.assertEqual(slip.ir_employer_insurance, round(insurable * 0.23))
-		taxable = gross - round(amounts["IR_SS"] * 0.285714)
+		fraction = frappe.db.get_value("IR Payroll Year", "1405", "exempt_insurance_fraction")
+		taxable = gross - round(amounts["IR_SS"] * fraction)
 		self.assertEqual(slip.ir_taxable_income, taxable)
 		self.assertEqual(amounts["IR_TAX"], round((taxable - 400_000_000) * 0.10))  # first taxed step
 		self.assertEqual(slip.net_pay, gross - amounts["IR_SS"] - amounts["IR_TAX"])
