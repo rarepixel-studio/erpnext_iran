@@ -34,7 +34,10 @@ def create_jalali_fiscal_year(jalali_year, company=None):
 
 	if frappe.db.exists("Fiscal Year", name):
 		fy = frappe.get_doc("Fiscal Year", name)
-		if company and company not in [row.company for row in fy.companies]:
+		if (getdate(fy.year_start_date), getdate(fy.year_end_date)) != (start, end):
+			frappe.throw(_("Fiscal Year {0} does not match the Jalali calendar").format(name))
+		# An empty table already applies to all companies. Do not narrow its scope.
+		if company and fy.companies and company not in [row.company for row in fy.companies]:
 			fy.append("companies", {"company": company})
 			fy.save(ignore_permissions=True)
 		return fy.name

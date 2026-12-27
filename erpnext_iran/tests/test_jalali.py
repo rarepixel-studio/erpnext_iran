@@ -60,6 +60,14 @@ class TestJalali(unittest.TestCase):
 			jalali.jalali_year_range(1404), (datetime.date(2025, 3, 21), datetime.date(2026, 3, 20))
 		)
 
+	def test_consecutive_fiscal_years(self):
+		for year in range(1380, 1441):
+			with self.subTest(year=year):
+				start, end = jalali.jalali_year_range(year)
+				self.assertEqual(jalali.to_jalali(start), (year, 1, 1))
+				self.assertEqual(jalali.to_jalali(end), (year, 12, jalali.jalali_month_length(year, 12)))
+				self.assertEqual(end + datetime.timedelta(days=1), jalali.to_gregorian(year + 1, 1, 1))
+
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class TestJalaliJSParity(unittest.TestCase):

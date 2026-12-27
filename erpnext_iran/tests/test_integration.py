@@ -295,6 +295,85 @@ class TestIranLocalization(FrappeTestCase):
 		)
 		self.assertGreaterEqual(len(estimated), 16)
 
+	def test_consecutive_jalali_fiscal_years(self):
+		from erpnext_iran.setup.iran_calendar import create_jalali_fiscal_year
+		from erpnext_iran.utils.jalali import jalali_year_range
+
+		frappe.db.savepoint("manual_years")
+		self.addCleanup(frappe.db.rollback, save_point="manual_years")
+		for year in range(1403, 1411):
+			with self.subTest(year=year):
+				name = create_jalali_fiscal_year(year, COMPANY)
+				self.assertEqual(create_jalali_fiscal_year(year, COMPANY), name)
+				fy = frappe.get_doc("Fiscal Year", name)
+				self.assertEqual((fy.year_start_date, fy.year_end_date), jalali_year_range(year))
+				self.assertFalse(fy.is_short_year)
+				self.assertEqual([r.company for r in fy.companies].count(COMPANY), 1)
+
+		# Keep both the ordinary Gregorian length check and the company overlap check.
+		bad = frappe.new_doc("Fiscal Year")
+		bad.year = "Invalid year"
+		bad.year_start_date, bad.year_end_date = "2027-01-01", "2027-12-20"
+		self.assertRaises(frappe.exceptions.InvalidDates, bad.insert)
+		wrong_end = frappe.new_doc("Fiscal Year")
+		wrong_end.year = "1406"
+		wrong_end.year_start_date, wrong_end.year_end_date = "2027-03-21", "2028-03-20"
+		self.assertRaises(frappe.exceptions.InvalidDates, wrong_end.validate_dates)
+		overlap = frappe.new_doc("Fiscal Year")
+		overlap.year = "Conflicting year"
+		overlap.year_start_date, overlap.year_end_date = "2027-01-01", "2027-12-31"
+		overlap.append("companies", {"company": COMPANY})
+		self.assertRaises(frappe.NameError, overlap.insert)
+
+	def test_jalali_fiscal_year_rollover(self):
+		from unittest.mock import patch
+
+		from erpnext.accounts.doctype.fiscal_year import fiscal_year
+		from erpnext.accounts.utils import get_fiscal_year
+
+		from erpnext_iran.overrides import fiscal_year as iran
+
+		frappe.db.savepoint("rollover")
+		self.addCleanup(frappe.cache.delete_value, "fiscal_years")
+		self.addCleanup(frappe.db.rollback, save_point="rollover")
+
+		def clock(value=None):
+			return getdate(value or today)
+
+		# Run both daily jobs twice, including the day a Gregorian year may roll over.
+		for today in ("2027-03-17", "2028-03-16", "2028-03-17"):
+			with patch.object(fiscal_year, "getdate", clock), patch.object(iran, "getdate", clock):
+				for _ in range(2):
+					fiscal_year.auto_create_fiscal_year()
+					iran.ensure_jalali_fiscal_year()
+
+		fy = frappe.get_doc("Fiscal Year", "1406")
+		self.assertEqual((fy.year_start_date, fy.year_end_date), (getdate("2027-03-21"), getdate("2028-03-19")))
+		self.assertTrue(fy.auto_created)
+		self.assertFalse(fy.is_short_year)
+		self.assertEqual([row.company for row in fy.companies], [COMPANY])
+		for day, year in (("2028-03-19", "1406"), ("2028-03-20", "1407"), ("2028-03-21", "1407")):
+			self.assertEqual(get_fiscal_year(day, company=COMPANY)[0], year)
+
+	def test_jalali_year_setup_preserves_existing_records(self):
+		from erpnext_iran.setup.iran_calendar import create_jalali_fiscal_year
+
+		frappe.db.savepoint("existing_years")
+		self.addCleanup(frappe.db.rollback, save_point="existing_years")
+		shared = create_jalali_fiscal_year(1412)
+		create_jalali_fiscal_year(1412, COMPANY)
+		self.assertFalse(frappe.get_doc("Fiscal Year", shared).companies)
+
+		# A matching name is insufficient. Do not adopt or rewrite an unrelated year.
+		existing = frappe.new_doc("Fiscal Year")
+		existing.year = "1414"
+		existing.year_start_date, existing.year_end_date = "2032-01-01", "2032-12-31"
+		existing.insert()
+		self.assertRaises(frappe.ValidationError, create_jalali_fiscal_year, 1414, COMPANY)
+		existing.reload()
+		self.assertEqual(existing.year_start_date, getdate("2032-01-01"))
+		self.assertFalse(existing.companies)
+
 	def test_customer_validation(self):
 		customer = frappe.get_doc(
 			{

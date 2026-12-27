@@ -70,6 +70,7 @@ Iran Holidays {0},تعطیلات رسمی {0}
 Iranian chart of accounts,سرفصل حساب‌های استاندارد ایران
 VAT templates,الگوهای مالیات بر ارزش افزوده
 Fiscal Year {0},سال مالی {0}
+Fiscal Year {0} does not match the Jalali calendar,تاریخ‌های سال مالی {0} با تقویم شمسی مطابقت ندارند
 Holiday List {0},فهرست تعطیلات {0}
 Set the Fiscal Memory ID on Company {0} or in Iran Localization Settings,شناسه حافظه مالیاتی را در شرکت {0} یا تنظیمات بومی‌سازی وارد کنید
 No Moadian sender is configured,هیچ روش ارسالی برای سامانه مودیان تنظیم نشده است
